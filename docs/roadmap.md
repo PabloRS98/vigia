@@ -1,6 +1,6 @@
 # Hoja de ruta técnica de Vigía
 
-Resumen estratégico extraído de la investigación competitiva (*Arquitectura Competitiva y Hoja de Ruta Técnica para Vigía en Windows 10/11*, dic. 2026) frente a 23 utilidades del ecosistema (Process Explorer, System Informer, Argus Task Manager, HWiNFO, CPU-Z, CrystalDiskInfo, NZXT CAM, CCleaner, BleachBit, Wise Disk Cleaner, WizTree, Autoruns, O&O ShutUp10++, Chris Titus WinUtil, privacy.sexy, BCUninstaller, Revo Uninstaller, Geek Uninstaller, Windhawk, TranslucentTB, ExplorerPatcher y Winaero Tweaker).
+Roadmap consolidado a partir de la **auditoría técnica de Neon** y la **investigación competitiva** (*Arquitectura Competitiva y Hoja de Ruta Técnica para Vigía en Windows 10/11*, dic. 2026) frente a 23 utilidades del ecosistema.
 
 ## Principios irrenunciables (seguridad y rendimiento)
 
@@ -11,28 +11,95 @@ Resumen estratégico extraído de la investigación competitiva (*Arquitectura C
 5. **Nunca preseleccionar `Descargas`** en la limpieza.
 6. **Personalización en 3 capas** (sin inyectar DLLs en el proceso principal):
    - **Capa 0 (Registro nativo)**: 0 MB residentes, 0 % CPU, 0 conflictos con anti-cheats.
-   - **Capa 1 (Automatizaciones externas)**: hooks de usuario sin inyección DLL (volumen con rueda, auto-ocultado al maximizar, mini-monitor).
+   - **Capa 1 (Automatizaciones externas)**: hooks de usuario sin inyección DLL.
    - **Capa 2 (Extensión opcional separada)**: barra translúcida XAML TAP con `UnadviseVisualTreeChange`.
-7. **Objetivo de memoria en Slint**: evaluar migración de `femtovg` → `skia-d3d` (~17,5 MB base frente a >51 MB en `femtovg`) y patrón *Drop Window on Tray* con `SystemTrayIcon` nativo.
 
-## Roadmap priorizado
+## Ya completado (v0.1.0 – v0.3.0)
 
-### Quick Wins (próximas versiones)
-- **Monitor nativo + File Locks + Modo Eficiencia**: `NtQuerySystemInformation`, árbol completo, `PROCESS_POWER_THROTTLING_STATE`, arrastrar archivo para ver bloqueos.
-- **Privacidad transaccional + «Anti-Drift» post-Windows Update**: exportación/importación JSON de perfiles y tarea programada disparada solo por el **Evento 19** de Windows Update (0 MB residentes).
-- **Personalización Capa 0**: `TaskbarEndTask`, segundos en el reloj (`ShowSecondsInSystemClock`), `LastActiveClick`, `Alt+Tab` solo ventanas, vista compacta del Explorador y controles nativos de barra Win11 26H2+.
-- **Telemetría Hardware Ring-3**: `smbios-lib` (DDR/velocidad/slots), DXGI/D3DKMT/DXCore (GPU/NPU), `nvml-wrapper` / ADLX / IGCL (temp/potencia GPU), `IOCTL_STORAGE_QUERY_PROPERTY` (SMART/NVMe Log `0x02`) y EMI para potencia CPU en Win11.
-- **Limpiador seguro ampliado**: escaneo paralelo con `rayon`, lista blanca de cookies por dominio, cachés de Discord/Steam/Spotify/VS Code y `System Slimming`.
-- **Desinstalador con cuarentena 14 días**: residuos de alta confianza reversibles y soporte `winget`.
+- [x] Monitor de **Procesos** (grupos minimizables, grupos personalizados guardados, ordenación, barra de calor CPU, búsqueda, acciones rápidas).
+- [x] **Rendimiento** (CPU, Memoria, Discos, Red, **GPU NVIDIA NVML** en vivo, **RAM SMBIOS**, histórico persistente 60 s / 1 h / 24 h, animaciones fluidas ~30 fps).
+- [x] **Inicio** (gráficos circulares animados, resumen de espacio/privacidad/arranque, Optimizar ahora).
+- [x] **Arranque** y **Servicios** (lectura `StartupApproved`, SCM Win32, filtro de servicios de Windows).
+- [x] **Limpieza**, **Unidades** y **Archivos grandes (> 100 MB)** (por unidad, progreso en vivo, botón Cancelar).
+- [x] **Privacidad y Optimización** (Modo Simple / Avanzado, `DiagTrack` solo en Avanzado, perfiles JSON, **Anti-Drift** con Evento 19 de Windows Update, Historial de copias locales).
+- [x] **Personalización Capa 0** (8 ajustes nativos 0 MB RAM + Reiniciar Explorador).
+- [x] **Aplicaciones** (Win32 + Store, *bloatware* recomendado, paquetes protegidos, columna *Sin uso desde*, columnas ordenables).
+- [x] **Actualizador automático integrado** (GitHub Releases + `--wait-pid` + GitHub Actions).
+- [x] **Fix** de «Reiniciar como administrador» (`--wait-pid` con `WaitForSingleObject`).
 
-### Esfuerzo Medio
-- **Analizador NTFS `$MFT` + Treemap en Slint + Duplicados `blake3`**.
-- **Monitor de instalaciones en tiempo real sin driver vía ETW (`ferrisetw`)**.
-- **Auditor de inicio forense (ASEP) + historial de 30 días + Hunter Mode**.
-- **Personalización Capa 1** (volumen con rueda, auto-ocultado inteligente, acciones en espacio vacío de la barra, mini-monitor flotante).
+---
 
-### Esfuerzo Grande
-- Conector opcional **PawnIO** para sensores de silicio (CPU/VRM/ventiladores) y memoria compartida sin límite de 12 h.
-- Control de curvas de ventiladores con histéresis y salvaguarda Zero-RPM.
-- Extensión opcional descargable de barra translúcida XAML TAP (Capa 2).
-- Edición portable forense + CLI JSON con `--dry-run` + servidor MCP local de solo lectura.
+## 1. Seguridad y correcciones pendientes (Auditoría Neon)
+
+- [ ] **Sustituir JSON temporal de `elevation.rs` por *Named Pipe*** (con `GetNamedPipeClientProcessId`) o token efímero en subcarpeta con ACL restrictiva (mitigar TOCTOU antes del UAC).
+- [ ] **No bloquear el hilo de UI en `elevation.rs`**: mover `WaitForSingleObject` a un hilo secundario con estado `busy`.
+- [ ] **Endurecer `admin_task.rs`**:
+  - [ ] `UninstallWin32`: usar `CreateProcessW` parseando con `CommandLineToArgvW` en vez de `cmd.exe /C`.
+  - [ ] `DeletePaths`: validar *reparse points*/*junctions* y bloquear rutas críticas (`System32`, raíz de disco, perfil, `Documentos`).
+  - [ ] `ServiceControl`: lista blanca de operaciones (`start`/`stop`/`restart`) y esperar estado real en vez de `sleep(800ms)`.
+  - [ ] `TaskMgrReplace`: validar que `exe` apunta al propio `current_exe()`.
+  - [ ] `KillProcess`: respetar el campo `tree: bool`.
+- [ ] **Integridad en `updater.rs`**: verificar `SHA-256` (archivo `SHA256SUMS` en la release), soportar sufijos *pre-release* (`1.0.0-rc.1 < 1.0.0`) y actualizar `DisplayVersion` en el registro al autoactualizarse.
+- [ ] **Mejoras en `tweaks/engine.rs` y `backup.rs`**:
+  - [ ] Evaluar estado real de servicios y tareas programadas en `evaluate_status`.
+  - [ ] Respaldar también `RegKey`, `Service` y `Task` para rollback completo.
+  - [ ] Guardar backup + aplicar `HKCU` **después** de confirmar elevación UAC en tweaks que requieren admin.
+  - [ ] Leer `replace_taskmgr` desde el registro real en lugar de `settings.json`, y limpiar/bloquear IFEO en `uninstall.ps1`.
+- [ ] **Mejoras en `cleaner/*` y `apps/*`**:
+  - [ ] Comprobar `skip_if_process` también en `clean_categories` (no solo en `scan_rule`).
+  - [ ] Esperar a que `wuauserv` y `bits` se detengan antes de limpiar Windows Update y no arrancarlos si estaban deshabilitados.
+  - [ ] Reportar bytes reales liberados en Papelera, Optimización de distribución, DISM e hibernación.
+  - [ ] Evitar `admin: true` sobre `%LOCALAPPDATA%` en `wer` y `crash_dumps`.
+  - [ ] Deshabilitar botón *Limpiar* mientras limpia y quitar fila al enviar archivo grande a Papelera.
+  - [ ] En `win32.rs`, usar ID compuesto `scope + key_name` para evitar colisiones entre `HKLM`, `WOW6432Node` y `HKCU`.
+  - [ ] En `uninstall.rs`, entrecomillar `UninstallString` con espacios antes de añadir flags silenciosos.
+  - [ ] En `store.rs`, inicializar WinRT/COM (`RoInitialize`/`CoInitializeEx`) en el hilo secundario.
+- [ ] **Pulido UI/UX**:
+  - [ ] `on_kill_selected`: respetar `tree: bool` (conectar `kill_process_tree`).
+  - [ ] *Percent-encoding* real en `on_search_web`.
+  - [ ] Conectar `ConfirmDialog` a acciones destructivas y auto-ocultar `Toast` tras unos segundos.
+  - [ ] Mover `list_services` y `refresh_summary` (Inicio) fuera del hilo UI.
+  - [ ] Re-aplicar `DWMWA_USE_IMMERSIVE_DARK_MODE` al cambiar de tema en Ajustes.
+  - [ ] Hacer que **Optimizar con un clic** ejecute también la limpieza recomendada (no solo privacidad).
+  - [ ] Añadir acciones en **Servicios** (Iniciar / Detener / Reiniciar / Tipo de inicio).
+  - [ ] Conectar `SharedSampler::set_interval_ms` para aplicar cambios de frecuencia **sin reiniciar**.
+
+## 2. Optimización de CPU y RAM en reposo
+
+- [ ] **Muestreo por capas consciente de la ventana**: comprobar `IsIconic(hwnd)` y `active_page` (`AtomicU8`/`AtomicBool`); pausar `refresh_processes_specifics`, discos y red cuando no estés en *Procesos* / *Rendimiento*.
+- [ ] **Tracking ligero de fondo con Win32 nativo**: `GetSystemTimes`, `GlobalMemoryStatusEx` y `GetIfTable2` en vez de `sysinfo` completo para el histórico 1 h / 24 h.
+- [ ] **Zero-copy**: guardar `Arc<SystemSnapshot>` en lugar de clonar todo el vector de procesos cada segundo.
+- [ ] **Cachear metadatos por `(pid, start_time)`** (`exe_path`, `name_lower`, `is_windows`).
+- [ ] **Actualizar `VecModel` *in-place*** (`set_row_data`) y no regenerar `Path` SVG si el valor no cambió ≥ 0,1 %.
+- [ ] **Escritura atómica (`tmp` + `rename`)** del `metrics_history.json` cada 5 min y al cerrar la app.
+
+## 3. Quick Wins pendientes
+
+- [ ] **Bandeja del sistema (`SystemTrayIcon`)** con patrón *Drop Window on Tray* (soltar ventana al minimizar para bajar RAM).
+- [ ] **Cachés de apps de terceros**: Discord, Steam (`htmlcache`/shader), Spotify, VS Code, Slack/Teams, npm/pip/Cargo y subcarpetas modernas de Chromium (`Service Worker\CacheStorage`, `GrShaderCache`, `DawnWebGPUCache`).
+- [ ] **Lista de exclusiones (whitelist)** en Limpieza + caché DNS y logs antiguos (`CBS`, `DISM`, *Event Logs*).
+- [ ] **Más ajustes de privacidad**: OneDrive, telemetría de Edge/Office, *Clipboard Cloud Sync*, *Wi-Fi Sense*, P2P de *Delivery Optimization*, anuncios de *Spotlight/Lockscreen* y permisos de cámara/micrófono/notificaciones.
+- [ ] **Filtros de estado en Privacidad/Optimización** (*Solo aplicados / No aplicados / Parciales*).
+- [ ] **Control completo de Procesos**: finalizar árbol, suspender/reanudar, cambiar prioridad/afinidad y **File Locks** (arrastrar archivo para ver qué proceso lo bloquea).
+- [ ] **Mejoras en Aplicaciones**: mostrar ruta de instalación, tipo de instalador (MSI/Inno/NSIS/Store), detectar **entradas huérfanas** y abrir clave de registro / carpeta.
+
+## 4. Esfuerzo Medio
+
+- [ ] **Escáner de residuos tras desinstalar (Leftovers Scanner)** con puntuación de confianza y **cuarentena reversible de 14 días**.
+- [ ] **Soporte `winget`**: listar, actualizar y desinstalar paquetes desde Vigía.
+- [ ] **Cola de desinstalación silenciosa con progreso real**.
+- [ ] **Gestor completo de Arranque (tipo Autoruns ligero)**: tareas `LogonTrigger`, servicios de terceros en automático, `RunOnce` y apps UWP `StartupTask`, con firma del editor.
+- [ ] **Limpieza granular de navegadores (opt-in)**: cookies con whitelist por dominio, historial, sesiones y **VACUUM de bases SQLite**.
+- [ ] **Buscador de archivos duplicados** (tamaño → primeros 4 KB → `BLAKE3`/SHA-256) y **Treemap de espacio en disco**.
+- [ ] **Personalización Capa 1 (sin inyección DLL)**: volumen con rueda sobre la barra, auto-ocultado al maximizar, acciones en espacio vacío de la barra y mini-monitor flotante.
+
+## 5. Esfuerzo Grande
+
+- [ ] **Monitor avanzado de GPU/NPU**: DXGI/PDH/D3DKMT genérico + `ADLX` (AMD) e `IGCL` (Intel).
+- [ ] **Salud SMART y temperatura de discos** (`IOCTL_STORAGE_QUERY_PROPERTY` / NVMe Log `0x02` cada 30–60 s).
+- [ ] **Analizador NTFS `$MFT`** ultrarrápido (tipo WizTree libre).
+- [ ] **Monitor de instalaciones en tiempo real sin driver vía ETW (`ferrisetw`)**.
+- [ ] **Limpieza programada automática** y borrado seguro (*shredding*) opcional en HDD (con aviso en SSD).
+- [ ] **Conector opcional PawnIO** (sensores CPU/VRM/ventiladores sin driver propio) y **control de curvas de ventilador** con histéresis.
+- [ ] **Extensión opcional descargable Capa 2** (barra translúcida XAML TAP con `UnadviseVisualTreeChange`).
+- [ ] **CLI JSON (`--dry-run`) + edición portable forense + servidor MCP local de solo lectura**.
