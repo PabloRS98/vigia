@@ -39,11 +39,10 @@ pub fn list_backups() -> Vec<BackupFile> {
         if path.extension().and_then(|s| s.to_str()) != Some("json") {
             continue;
         }
-        if let Ok(raw) = std::fs::read_to_string(&path) {
-            if let Ok(b) = serde_json::from_str::<BackupFile>(&raw) {
+        if let Ok(raw) = std::fs::read_to_string(&path)
+            && let Ok(b) = serde_json::from_str::<BackupFile>(&raw) {
                 out.push(b);
             }
-        }
     }
     out.sort_by(|a, b| b.id.cmp(&a.id));
     out

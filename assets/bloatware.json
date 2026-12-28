@@ -1,0 +1,48 @@
+{
+  "recommended": [
+    "Microsoft.BingNews",
+    "Microsoft.BingWeather",
+    "Microsoft.BingSearch",
+    "Microsoft.GetHelp",
+    "Microsoft.Getstarted",
+    "Microsoft.MicrosoftSolitaireCollection",
+    "Microsoft.People",
+    "Microsoft.WindowsFeedbackHub",
+    "Microsoft.ZuneVideo",
+    "Microsoft.YourPhone",
+    "Microsoft.MicrosoftOfficeHub",
+    "Microsoft.Todos",
+    "Clipchamp.Clipchamp",
+    "Microsoft.PowerAutomateDesktop",
+    "Microsoft.549981C3F5F10",
+    "Microsoft.Windows.DevHome",
+    "Microsoft.OutlookForWindows",
+    "MSTeams",
+    "Microsoft.Copilot",
+    "Microsoft.WindowsMaps"
+  ],
+  "recommended_prefixes": [
+    "SpotifyAB.",
+    "king.com.",
+    "Facebook.",
+    "Disney."
+  ],
+  "optional_prefixes": [
+    "Microsoft.Xbox",
+    "Microsoft.GamingApp"
+  ],
+  "protected": [
+    "Microsoft.WindowsStore",
+    "Microsoft.DesktopAppInstaller",
+    "Microsoft.SecHealthUI",
+    "Microsoft.StorePurchaseApp",
+    "Microsoft.Windows.ShellExperienceHost",
+    "Microsoft.Windows.StartMenuExperienceHost"
+  ],
+  "protected_prefixes": [
+    "Microsoft.VCLibs",
+    "Microsoft.UI.Xaml",
+    "Microsoft.NET.",
+    "Microsoft.WindowsAppRuntime"
+  ]
+}

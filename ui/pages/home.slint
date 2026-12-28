@@ -1,0 +1,226 @@
+import { Button, ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Card } from "../components/card.slint";
+import { Sparkline } from "../components/sparkline.slint";
+
+export global HomeState {
+    in-out property <string> cpu-text: "0,0 %";
+    in-out property <string> cpu-sub: "";
+    in-out property <string> cpu-line: "";
+    in-out property <string> cpu-area: "";
+
+    in-out property <string> mem-text: "0,0 %";
+    in-out property <string> mem-sub: "";
+    in-out property <string> mem-line: "";
+    in-out property <string> mem-area: "";
+
+    in-out property <string> disk-text: "0,0 %";
+    in-out property <string> disk-sub: "";
+    in-out property <string> disk-line: "";
+    in-out property <string> disk-area: "";
+
+    in-out property <string> reclaimable-text: "Calculando…";
+    in-out property <string> privacy-text: "— / —";
+    in-out property <string> startup-text: "—";
+
+    callback one-click-optimize();
+    callback go-to(string);
+}
+
+component StatCard inherits Card {
+    in property <string> title;
+    in property <string> value;
+    in property <string> subtitle;
+    in property <string> line-path;
+    in property <string> area-path;
+    in property <color> stroke;
+    in property <color> fill;
+    callback clicked();
+
+    pad: 16px;
+    horizontal-stretch: 1;
+
+    TouchArea {
+        height: 0px;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        alignment: space-between;
+        Text {
+            text: root.title;
+            font-size: 13px;
+            font-weight: 600;
+            color: Theme.text-muted;
+        }
+        Text {
+            text: root.value;
+            font-size: 20px;
+            font-weight: 700;
+            color: root.stroke;
+        }
+    }
+
+    Sparkline {
+        height: 60px;
+        line-path: root.line-path;
+        area-path: root.area-path;
+        stroke: root.stroke;
+        fill: root.fill;
+    }
+
+    Text {
+        text: root.subtitle;
+        font-size: 11px;
+        color: Theme.text-subtle;
+        overflow: elide;
+    }
+}
+
+component QuickCard inherits Card {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> value;
+    in property <string> action-label;
+    callback clicked();
+
+    pad: 16px;
+    horizontal-stretch: 1;
+
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        Text {
+            text: root.icon;
+            font-family: Icons.font;
+            font-size: 16px;
+            color: Theme.accent;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.title;
+            font-size: 13px;
+            font-weight: 600;
+            color: Theme.text-muted;
+            vertical-alignment: center;
+        }
+    }
+
+    Text {
+        text: root.value;
+        font-size: 22px;
+        font-weight: 700;
+        color: Theme.text;
+    }
+
+    Button {
+        text: root.action-label;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component HomePage inherits ScrollView {
+    VerticalLayout {
+        padding: 20px;
+        spacing: 16px;
+
+        // Live metrics row
+        HorizontalLayout {
+            spacing: 14px;
+            StatCard {
+                title: @tr("CPU");
+                value: HomeState.cpu-text;
+                subtitle: HomeState.cpu-sub;
+                line-path: HomeState.cpu-line;
+                area-path: HomeState.cpu-area;
+                stroke: #3b82f6;
+                fill: #3b82f630;
+                clicked => { HomeState.go-to("performance"); }
+            }
+            StatCard {
+                title: @tr("Memoria");
+                value: HomeState.mem-text;
+                subtitle: HomeState.mem-sub;
+                line-path: HomeState.mem-line;
+                area-path: HomeState.mem-area;
+                stroke: #8b5cf6;
+                fill: #8b5cf630;
+                clicked => { HomeState.go-to("performance"); }
+            }
+            StatCard {
+                title: @tr("Disco principal");
+                value: HomeState.disk-text;
+                subtitle: HomeState.disk-sub;
+                line-path: HomeState.disk-line;
+                area-path: HomeState.disk-area;
+                stroke: #22c55e;
+                fill: #22c55e30;
+                clicked => { HomeState.go-to("cleaner"); }
+            }
+        }
+
+        // System health summary row
+        HorizontalLayout {
+            spacing: 14px;
+            QuickCard {
+                icon: Icons.cleaner;
+                title: @tr("Espacio recuperable");
+                value: HomeState.reclaimable-text;
+                action-label: @tr("Ir a Limpieza");
+                clicked => { HomeState.go-to("cleaner"); }
+            }
+            QuickCard {
+                icon: Icons.privacy;
+                title: @tr("Privacidad");
+                value: HomeState.privacy-text;
+                action-label: @tr("Ver ajustes");
+                clicked => { HomeState.go-to("privacy"); }
+            }
+            QuickCard {
+                icon: Icons.startup;
+                title: @tr("Arranque");
+                value: HomeState.startup-text;
+                action-label: @tr("Gestionar arranque");
+                clicked => { HomeState.go-to("startup"); }
+            }
+        }
+
+        // One-click optimization banner
+        Card {
+            pad: 22px;
+            HorizontalLayout {
+                spacing: 18px;
+                alignment: space-between;
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 4px;
+                    Text {
+                        text: @tr("Optimizar con un clic");
+                        font-size: 18px;
+                        font-weight: 700;
+                        color: Theme.text;
+                    }
+                    Text {
+                        text: @tr("Ejecuta la limpieza recomendada y aplica los ajustes de privacidad seguros creando antes un punto de restauración y una copia de seguridad.");
+                        font-size: 13px;
+                        color: Theme.text-muted;
+                        wrap: word-wrap;
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    Button {
+                        text: @tr("Optimizar ahora");
+                        primary: true;
+                        height: 40px;
+                        min-width: 170px;
+                        clicked => { HomeState.one-click-optimize(); }
+                    }
+                }
+            }
+        }
+    }
+}

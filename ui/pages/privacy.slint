@@ -1,6 +1,7 @@
-import { Button, ListView, Switch } from "std-widgets.slint";
+import { Button, ListView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Badge } from "../components/badge.slint";
+import { ToggleSwitch } from "../components/toggle-switch.slint";
 
 export struct TweakRow {
     id: string,
@@ -122,9 +123,9 @@ export component PrivacyPage inherits VerticalLayout {
 
                     VerticalLayout {
                         alignment: center;
-                        Switch {
+                        ToggleSwitch {
                             checked: t.applied;
-                            toggled => { PrivacyState.toggle-tweak(t.id, self.checked); }
+                            toggled(val) => { PrivacyState.toggle-tweak(t.id, val); }
                         }
                     }
                 }

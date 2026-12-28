@@ -1,6 +1,7 @@
-import { Button, ListView, Switch } from "std-widgets.slint";
+import { Button, ListView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Badge } from "../components/badge.slint";
+import { ToggleSwitch } from "../components/toggle-switch.slint";
 
 export struct StartupRow {
     index: int,
@@ -132,9 +133,9 @@ export component StartupPage inherits VerticalLayout {
                             alignment: center;
                             HorizontalLayout {
                                 alignment: center;
-                                Switch {
+                                ToggleSwitch {
                                     checked: item.enabled;
-                                    toggled => { StartupState.toggle-item(item.index, self.checked); }
+                                    toggled(val) => { StartupState.toggle-item(item.index, val); }
                                 }
                             }
                         }

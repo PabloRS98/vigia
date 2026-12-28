@@ -83,11 +83,13 @@ fn main() {
             if let Some(ui) = weak.upgrade() {
                 set_nav_page(&ui.global::<Nav>(), page.as_str());
                 match page.as_str() {
+                    "home" => app::home::refresh_summary(&ui),
                     "startup" => app::startup::refresh(&ui),
                     "services" => app::services::refresh(&ui),
                     "privacy" => app::tweaks::refresh_privacy(&ui),
                     "optimize" => app::tweaks::refresh_optimize(&ui),
                     "history" => app::tweaks::refresh_history(&ui),
+                    "apps" => app::apps::refresh(&ui),
                     _ => {}
                 }
             }
@@ -117,19 +119,25 @@ fn main() {
     }
 
     // Wire page handlers.
+    app::home::wire(&ui);
     app::processes::wire(&ui);
     app::performance::wire(&ui);
     app::startup::wire(&ui);
     app::services::wire(&ui);
+    app::cleaner::wire(&ui);
     app::tweaks::wire(&ui);
+    app::apps::wire(&ui);
+    app::settings::wire(&ui, &settings);
 
     // Populate initial page if navigating directly.
     match ui.global::<Nav>().get_current_page().as_str() {
+        "home" => app::home::refresh_summary(&ui),
         "startup" => app::startup::refresh(&ui),
         "services" => app::services::refresh(&ui),
         "privacy" => app::tweaks::refresh_privacy(&ui),
         "optimize" => app::tweaks::refresh_optimize(&ui),
         "history" => app::tweaks::refresh_history(&ui),
+        "apps" => app::apps::refresh(&ui),
         _ => {}
     }
 
@@ -144,8 +152,10 @@ fn main() {
         move || {
             if let Some(ui) = weak.upgrade() {
                 let snap = sampler_tick.snapshot();
+                app::home::update_metrics(&ui, &snap);
                 app::processes::update(&ui, &snap);
                 app::performance::update(&ui, &snap);
+                app::cleaner::update_drives(&ui, &snap);
             }
         },
     );
@@ -181,8 +191,10 @@ fn main() {
                 };
                 if should_capture {
                     if let Some(ui) = weak.upgrade() {
+                        app::home::update_metrics(&ui, &snap);
                         app::processes::update(&ui, &snap);
                         app::performance::update(&ui, &snap);
+                        app::cleaner::update_drives(&ui, &snap);
                         if let Ok(img) = ui.window().take_snapshot() {
                             let _ = std::fs::create_dir_all(
                                 out_path.parent().unwrap_or_else(|| std::path::Path::new(".")),
@@ -240,8 +252,8 @@ fn apply_theme(ui: &AppWindow, mode: &ThemeMode) {
 
 fn apply_dwm_dark_titlebar(ui: &AppWindow, dark: bool) {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    if let Ok(handle) = ui.window().window_handle().window_handle() {
-        if let RawWindowHandle::Win32(win32) = handle.as_raw() {
+    if let Ok(handle) = ui.window().window_handle().window_handle()
+        && let RawWindowHandle::Win32(win32) = handle.as_raw() {
             let hwnd = HWND(win32.hwnd.get() as *mut _);
             let value: i32 = if dark { 1 } else { 0 };
             unsafe {
@@ -253,7 +265,6 @@ fn apply_dwm_dark_titlebar(ui: &AppWindow, dark: bool) {
                 );
             }
         }
-    }
 }
 
 fn acquire_single_instance() -> bool {

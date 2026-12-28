@@ -8,6 +8,7 @@ use windows::Win32::System::Services::{
     SERVICE_QUERY_CONFIG, SERVICE_RUNNING, SERVICE_STATE_ALL, SERVICE_STOPPED, SERVICE_WIN32,
 };
 
+#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub struct ServiceInfo {
     pub name: String,
@@ -104,7 +105,7 @@ pub fn list_services() -> Vec<ServiceInfo> {
         let _ = CloseServiceHandle(scm);
     }
 
-    out.sort_by(|a, b| a.display_name.to_lowercase().cmp(&b.display_name.to_lowercase()));
+    out.sort_by_key(|a| a.display_name.to_lowercase());
     out
 }
 

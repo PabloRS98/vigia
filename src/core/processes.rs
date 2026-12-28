@@ -37,11 +37,10 @@ pub fn visible_app_pids() -> HashSet<u32> {
             if !IsWindowVisible(hwnd).as_bool() {
                 return BOOL(1);
             }
-            if let Ok(owner) = GetWindow(hwnd, GW_OWNER) {
-                if !owner.0.is_null() {
+            if let Ok(owner) = GetWindow(hwnd, GW_OWNER)
+                && !owner.0.is_null() {
                     return BOOL(1);
                 }
-            }
             if GetWindowTextLengthW(hwnd) == 0 {
                 return BOOL(1);
             }
@@ -89,6 +88,7 @@ pub fn kill_process(pid: u32) -> Result<()> {
     Ok(())
 }
 
+#[allow(dead_code)]
 /// Terminates a process and all its descendants found in `all`.
 pub fn kill_process_tree(root_pid: u32, all: &[ProcessSample]) -> Result<()> {
     let mut to_kill = vec![root_pid];

@@ -1,7 +1,12 @@
 //! Wiring for Privacy, Optimize and History pages.
 
+use crate::core::admin_task::{AdminAction, AdminRequest};
 use crate::core::backup::list_backups;
-use crate::core::tweaks::engine::{TweakStatus, evaluate_status, tweak_requires_admin};
+use crate::core::elevation;
+use crate::core::settings::Settings;
+use crate::core::tweaks::engine::{
+    TweakStatus, apply_tweaks, evaluate_status, revert_backup, tweak_requires_admin,
+};
 use crate::core::tweaks::load_catalog;
 use crate::{AppWindow, BackupRow, HistoryState, OptimizeState, PrivacyState, TweakRow};
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -9,31 +14,25 @@ use std::rc::Rc;
 
 pub fn wire(ui: &AppWindow) {
     let weak = ui.as_weak();
-    ui.global::<PrivacyState>().on_toggle_tweak(move |id, _enable| {
+    ui.global::<PrivacyState>().on_toggle_tweak(move |id, enable| {
         if let Some(ui) = weak.upgrade() {
-            crate::app::show_toast(
-                &ui,
-                "info",
-                &format!("Ajuste «{id}» preparado (aplicación con punto de restauración)"),
-            );
+            apply_single(&ui, id.as_str(), enable);
+            refresh_privacy(&ui);
         }
     });
 
     let weak = ui.as_weak();
     ui.global::<PrivacyState>().on_apply_recommended(move || {
         if let Some(ui) = weak.upgrade() {
-            crate::app::show_toast(
-                &ui,
-                "info",
-                "Usa el panel con permisos de administrador para aplicar recomendados",
-            );
+            apply_recommended_privacy(&ui);
         }
     });
 
     let weak = ui.as_weak();
-    ui.global::<OptimizeState>().on_toggle_tweak(move |id, _enable| {
+    ui.global::<OptimizeState>().on_toggle_tweak(move |id, enable| {
         if let Some(ui) = weak.upgrade() {
-            crate::app::show_toast(&ui, "info", &format!("Optimización «{id}» lista para aplicar"));
+            apply_single(&ui, id.as_str(), enable);
+            refresh_optimize(&ui);
         }
     });
 
@@ -61,10 +60,100 @@ pub fn wire(ui: &AppWindow) {
 
     let weak = ui.as_weak();
     ui.global::<HistoryState>().on_undo_backup(move |id| {
-        if let Some(ui) = weak.upgrade() {
-            crate::app::show_toast(&ui, "info", &format!("Restaurar copia {id}"));
+        let Some(ui) = weak.upgrade() else { return };
+        let Some(backup) = list_backups().into_iter().find(|b| b.id == id.as_str()) else {
+            return;
+        };
+        let (admin_actions, ok, err) = revert_backup(&backup);
+        let mut msg = format!("Copia restaurada (HKCU: {ok} ok, {err} err)");
+        if !admin_actions.is_empty() {
+            let req = AdminRequest {
+                actions: admin_actions,
+            };
+            match elevation::run_elevated(&req) {
+                Ok(_) => msg.push_str(" · HKLM restaurado"),
+                Err(e) => msg.push_str(&format!(" · Admin: {e}")),
+            }
         }
+        crate::app::show_toast(&ui, "success", &msg);
+        refresh_privacy(&ui);
+        refresh_optimize(&ui);
+        refresh_history(&ui);
     });
+}
+
+fn apply_single(ui: &AppWindow, id: &str, enable: bool) {
+    let catalog = load_catalog();
+    let Some(t) = catalog.iter().find(|x| x.id == id) else {
+        return;
+    };
+    let (_backup, mut admin_actions, ok, err) = apply_tweaks(&[t], &t.title, enable);
+    let mut msg = if enable {
+        format!("Aplicado «{}»", t.title)
+    } else {
+        format!("Revertido «{}»", t.title)
+    };
+    if err > 0 {
+        msg.push_str(&format!(" ({ok} ok, {err} omitidos)"));
+    }
+    if !admin_actions.is_empty() {
+        if enable && Settings::load().restore_point_before_changes {
+            admin_actions.insert(
+                0,
+                AdminAction::CreateRestorePoint {
+                    description: "Vigía".into(),
+                },
+            );
+        }
+        let req = AdminRequest {
+            actions: admin_actions,
+        };
+        match elevation::run_elevated(&req) {
+            Ok(resp) => {
+                if let Some(last) = resp.results.last() {
+                    msg = last.message.clone();
+                }
+            }
+            Err(e) => {
+                crate::app::show_toast(ui, "warning", &e.to_string());
+                return;
+            }
+        }
+    }
+    crate::app::show_toast(ui, "success", &msg);
+}
+
+pub fn apply_recommended_privacy(ui: &AppWindow) {
+    let catalog = load_catalog();
+    let targets: Vec<_> = catalog
+        .iter()
+        .filter(|t| t.category == "privacy" && t.recommended)
+        .collect();
+    if targets.is_empty() {
+        return;
+    }
+    let (_backup, mut admin_actions, ok, err) =
+        apply_tweaks(&targets, "Privacidad recomendada", true);
+    let mut summary = format!("Ajustes de usuario: {ok} aplicados ({err} errores)");
+    if !admin_actions.is_empty() {
+        if Settings::load().restore_point_before_changes {
+            admin_actions.insert(
+                0,
+                AdminAction::CreateRestorePoint {
+                    description: "Vigía - Privacidad".into(),
+                },
+            );
+        }
+        let req = AdminRequest {
+            actions: admin_actions,
+        };
+        match elevation::run_elevated(&req) {
+            Ok(_) => summary.push_str(" · Ajustes de sistema aplicados"),
+            Err(e) => summary.push_str(&format!(" · Admin: {e}")),
+        }
+    }
+    crate::app::show_toast(ui, "success", &summary);
+    refresh_privacy(ui);
 }
 
 pub fn refresh_privacy(ui: &AppWindow) {

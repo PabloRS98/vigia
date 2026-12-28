@@ -1,0 +1,363 @@
+import { Button, CheckBox, ListView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Badge } from "../components/badge.slint";
+import { Card } from "../components/card.slint";
+
+export struct CleanerRow {
+    id: string,
+    name: string,
+    description: string,
+    size-text: string,
+    count-text: string,
+    admin: bool,
+    checked: bool,
+    browser-open: bool,
+}
+
+export struct DriveRow {
+    name: string,
+    mount: string,
+    used-text: string,
+    free-text: string,
+    total-text: string,
+    percent: float,
+}
+
+export struct LargeFileRow {
+    name: string,
+    path: string,
+    size-text: string,
+}
+
+export global CleanerState {
+    in-out property <int> active-tab: 0; // 0=limpieza, 1=unidades, 2=archivos grandes
+    in-out property <bool> scanning: false;
+    in-out property <bool> scanning-large: false;
+    in-out property <string> total-selected-text: "0 B";
+    in-out property <string> status-text: @tr("Pulsa «Analizar» para calcular el espacio recuperable.");
+    in-out property <[CleanerRow]> rows: [];
+    in-out property <[DriveRow]> drives: [];
+    in-out property <[LargeFileRow]> large-files: [];
+
+    callback switch-tab(int);
+    callback analyze();
+    callback clean-selected();
+    callback toggle-row(string, bool);
+    callback open-cleanmgr();
+    callback scan-large();
+    callback open-large-location(string);
+    callback recycle-large(string);
+}
+
+component TabBtn inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    callback clicked();
+
+    height: 32px;
+    width: 140px;
+    border-radius: Theme.radius-sm;
+    background: active ? Theme.accent-soft : (touch.has-hover ? Theme.surface-alt : transparent);
+    border-width: 1px;
+    border-color: active ? Theme.accent : Theme.border;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    Text {
+        text: root.label;
+        font-size: 12px;
+        font-weight: active ? 600 : 400;
+        color: active ? Theme.accent : Theme.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component CleanerPage inherits VerticalLayout {
+    padding: 16px;
+    spacing: 12px;
+
+    // Tab bar
+    HorizontalLayout {
+        height: 34px;
+        alignment: space-between;
+
+        HorizontalLayout {
+            spacing: 8px;
+            TabBtn {
+                label: @tr("Limpieza");
+                active: CleanerState.active-tab == 0;
+                clicked => { CleanerState.switch-tab(0); }
+            }
+            TabBtn {
+                label: @tr("Unidades");
+                active: CleanerState.active-tab == 1;
+                clicked => { CleanerState.switch-tab(1); }
+            }
+            TabBtn {
+                label: @tr("Archivos grandes");
+                active: CleanerState.active-tab == 2;
+                clicked => { CleanerState.switch-tab(2); }
+            }
+        }
+
+        if CleanerState.active-tab == 0 : HorizontalLayout {
+            spacing: 8px;
+            Button {
+                text: @tr("Liberador avanzado");
+                clicked => { CleanerState.open-cleanmgr(); }
+            }
+            Button {
+                text: CleanerState.scanning ? @tr("Analizando…") : @tr("Analizar");
+                enabled: !CleanerState.scanning;
+                clicked => { CleanerState.analyze(); }
+            }
+            Button {
+                text: @tr("Limpiar seleccionados");
+                primary: true;
+                enabled: !CleanerState.scanning;
+                clicked => { CleanerState.clean-selected(); }
+            }
+        }
+
+        if CleanerState.active-tab == 2 : Button {
+            text: CleanerState.scanning-large ? @tr("Buscando…") : @tr("Buscar > 100 MB");
+            primary: true;
+            enabled: !CleanerState.scanning-large;
+            clicked => { CleanerState.scan-large(); }
+        }
+    }
+
+    // Tab 0: Cleaner categories
+    if CleanerState.active-tab == 0 : VerticalLayout {
+        vertical-stretch: 1;
+        spacing: 10px;
+
+        Card {
+            pad: 12px;
+            HorizontalLayout {
+                alignment: space-between;
+                Text {
+                    text: CleanerState.status-text;
+                    font-size: 13px;
+                    color: Theme.text-muted;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: @tr("Seleccionado:") + " " + CleanerState.total-selected-text;
+                    font-size: 13px;
+                    font-weight: 700;
+                    color: Theme.accent;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+            background: Theme.surface;
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: Theme.border;
+            clip: true;
+
+            ListView {
+                for row in CleanerState.rows : Rectangle {
+                    height: 58px;
+                    Rectangle {
+                        y: parent.height - 1px;
+                        width: parent.width;
+                        height: 1px;
+                        background: Theme.border-subtle;
+                    }
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 16px;
+                        spacing: 10px;
+
+                        VerticalLayout {
+                            alignment: center;
+                            CheckBox {
+                                checked: row.checked;
+                                enabled: !row.browser-open;
+                                toggled => { CleanerState.toggle-row(row.id, self.checked); }
+                            }
+                        }
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 2px;
+
+                            HorizontalLayout {
+                                spacing: 6px;
+                                alignment: start;
+                                Text {
+                                    text: row.name;
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    color: Theme.text;
+                                    vertical-alignment: center;
+                                }
+                                if row.admin : Badge {
+                                    text: @tr("Admin");
+                                    bg: Theme.warning-soft;
+                                    fg: Theme.warning;
+                                }
+                                if row.browser-open : Badge {
+                                    text: @tr("Navegador abierto");
+                                    bg: Theme.danger-soft;
+                                    fg: Theme.danger;
+                                }
+                            }
+
+                            Text {
+                                text: row.description;
+                                font-size: 11px;
+                                color: Theme.text-muted;
+                                overflow: elide;
+                            }
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+                            width: 120px;
+                            Text {
+                                text: row.size-text;
+                                font-size: 13px;
+                                font-weight: 600;
+                                color: Theme.text;
+                                horizontal-alignment: right;
+                            }
+                            Text {
+                                text: row.count-text;
+                                font-size: 11px;
+                                color: Theme.text-subtle;
+                                horizontal-alignment: right;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Tab 1: Drives
+    if CleanerState.active-tab == 1 : VerticalLayout {
+        vertical-stretch: 1;
+        spacing: 10px;
+        alignment: start;
+
+        for d in CleanerState.drives : Card {
+            pad: 16px;
+            HorizontalLayout {
+                alignment: space-between;
+                Text {
+                    text: d.name;
+                    font-size: 15px;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                Text {
+                    text: d.free-text + " " + @tr("libres de") + " " + d.total-text;
+                    font-size: 12px;
+                    color: Theme.text-muted;
+                    vertical-alignment: center;
+                }
+            }
+            Rectangle {
+                height: 10px;
+                border-radius: 5px;
+                background: Theme.surface-alt;
+                clip: true;
+                Rectangle {
+                    x: 0px;
+                    width: parent.width * max(0.0, min(1.0, d.percent / 100.0));
+                    height: parent.height;
+                    border-radius: 5px;
+                    background: d.percent > 85 ? Theme.danger
+                              : d.percent > 70 ? Theme.warning
+                              : Theme.accent;
+                }
+            }
+            Text {
+                text: d.used-text + " " + @tr("en uso");
+                font-size: 11px;
+                color: Theme.text-subtle;
+            }
+        }
+    }
+
+    // Tab 2: Large files
+    if CleanerState.active-tab == 2 : Rectangle {
+        vertical-stretch: 1;
+        background: Theme.surface;
+        border-radius: Theme.radius;
+        border-width: 1px;
+        border-color: Theme.border;
+        clip: true;
+
+        ListView {
+            for f in CleanerState.large-files : Rectangle {
+                height: 48px;
+                Rectangle {
+                    y: parent.height - 1px;
+                    width: parent.width;
+                    height: 1px;
+                    background: Theme.border-subtle;
+                }
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 12px;
+                    spacing: 10px;
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        Text {
+                            text: f.name;
+                            font-size: 13px;
+                            font-weight: 500;
+                            color: Theme.text;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: f.path;
+                            font-size: 11px;
+                            color: Theme.text-subtle;
+                            overflow: elide;
+                        }
+                    }
+
+                    Text {
+                        width: 90px;
+                        text: f.size-text;
+                        font-size: 12px;
+                        font-weight: 600;
+                        color: Theme.accent;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        Button {
+                            text: @tr("Abrir");
+                            clicked => { CleanerState.open-large-location(f.path); }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Button {
+                            text: @tr("Papelera");
+                            clicked => { CleanerState.recycle-large(f.path); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

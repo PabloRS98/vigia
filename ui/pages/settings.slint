@@ -1,0 +1,158 @@
+import { ComboBox, ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Card } from "../components/card.slint";
+import { ToggleSwitch } from "../components/toggle-switch.slint";
+import { Badge } from "../components/badge.slint";
+
+export global SettingsState {
+    in-out property <int> theme-index: 0; // 0=system, 1=dark, 2=light
+    in-out property <int> refresh-index: 1; // 0=500ms, 1=1000ms, 2=2000ms
+    in-out property <bool> restore-point-before-changes: true;
+    in-out property <bool> replace-taskmgr: false;
+    in-out property <bool> start-with-windows: false;
+    in-out property <bool> can-replace-taskmgr: false;
+    in-out property <string> version: "0.1.0";
+    callback theme-changed(int);
+    callback refresh-changed(int);
+    callback toggle-restore-point(bool);
+    callback toggle-replace-taskmgr(bool);
+    callback toggle-start-with-windows(bool);
+}
+
+component SettingRow inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> description;
+    spacing: 16px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        spacing: 2px;
+        Text {
+            text: root.title;
+            font-size: 13px;
+            font-weight: 600;
+            color: Theme.text;
+        }
+        Text {
+            text: root.description;
+            font-size: 12px;
+            color: Theme.text-muted;
+            wrap: word-wrap;
+        }
+    }
+
+    VerticalLayout {
+        alignment: center;
+        @children
+    }
+}
+
+export component SettingsPage inherits ScrollView {
+    VerticalLayout {
+        padding: 20px;
+        spacing: 14px;
+        alignment: start;
+
+        Card {
+            pad: 18px;
+            Text {
+                text: @tr("Apariencia y rendimiento");
+                font-size: 15px;
+                font-weight: 600;
+                color: Theme.text;
+            }
+            SettingRow {
+                title: @tr("Tema");
+                description: @tr("Elige entre seguir el tema del sistema, oscuro o claro.");
+                ComboBox {
+                    width: 170px;
+                    model: [@tr("Sistema"), @tr("Oscuro"), @tr("Claro")];
+                    current-index: SettingsState.theme-index;
+                    selected(val) => { SettingsState.theme-changed(self.current-index); }
+                }
+            }
+            Rectangle { height: 1px; background: Theme.border-subtle; }
+            SettingRow {
+                title: @tr("Frecuencia de actualización");
+                description: @tr("Intervalo de muestreo para Procesos y Rendimiento.");
+                ComboBox {
+                    width: 170px;
+                    model: ["500 ms", "1000 ms", "2000 ms"];
+                    current-index: SettingsState.refresh-index;
+                    selected(val) => { SettingsState.refresh-changed(self.current-index); }
+                }
+            }
+        }
+
+        Card {
+            pad: 18px;
+            Text {
+                text: @tr("Seguridad e integración con Windows");
+                font-size: 15px;
+                font-weight: 600;
+                color: Theme.text;
+            }
+            SettingRow {
+                title: @tr("Crear punto de restauración");
+                description: @tr("Crea un punto de restauración antes de aplicar cambios de sistema con permisos de administrador.");
+                ToggleSwitch {
+                    checked: SettingsState.restore-point-before-changes;
+                    toggled(v) => { SettingsState.toggle-restore-point(v); }
+                }
+            }
+            Rectangle { height: 1px; background: Theme.border-subtle; }
+            SettingRow {
+                title: @tr("Iniciar con Windows");
+                description: @tr("Abre Vigía automáticamente al iniciar sesión.");
+                ToggleSwitch {
+                    checked: SettingsState.start-with-windows;
+                    toggled(v) => { SettingsState.toggle-start-with-windows(v); }
+                }
+            }
+            Rectangle { height: 1px; background: Theme.border-subtle; }
+            SettingRow {
+                title: @tr("Reemplazar el Administrador de tareas (Ctrl+Shift+Esc)");
+                description: SettingsState.can-replace-taskmgr
+                    ? @tr("Intercepta taskmgr.exe mediante IFEO para abrir Vigía. Totalmente reversible.")
+                    : @tr("Solo disponible cuando Vigía está instalado mediante scripts/install.ps1 (no desde target\\).");
+                HorizontalLayout {
+                    spacing: 8px;
+                    if !SettingsState.can-replace-taskmgr : Badge {
+                        text: @tr("No instalado");
+                        bg: Theme.warning-soft;
+                        fg: Theme.warning;
+                    }
+                    ToggleSwitch {
+                        enabled: SettingsState.can-replace-taskmgr;
+                        checked: SettingsState.replace-taskmgr;
+                        toggled(v) => { SettingsState.toggle-replace-taskmgr(v); }
+                    }
+                }
+            }
+        }
+
+        Card {
+            pad: 18px;
+            Text {
+                text: @tr("Acerca de Vigía");
+                font-size: 15px;
+                font-weight: 600;
+                color: Theme.text;
+            }
+            Text {
+                text: @tr("Versión") + " " + SettingsState.version + " · Licencia MIT";
+                font-size: 13px;
+                color: Theme.text-muted;
+            }
+            Text {
+                text: @tr("Administrador de tareas, limpieza, privacidad y desinstalador gratuito para Windows, escrito en Rust + Slint. Inspirado en las ideas de Argus.");
+                font-size: 12px;
+                color: Theme.text-subtle;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

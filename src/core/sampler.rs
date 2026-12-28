@@ -10,6 +10,7 @@ use sysinfo::{
 
 pub const HISTORY_LEN: usize = 60;
 
+#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub struct ProcessSample {
     pub pid: u32,
@@ -34,6 +35,7 @@ pub struct DiskSample {
 }
 
 #[derive(Debug, Clone)]
+#[derive(Default)]
 pub struct NetSample {
     pub rx_bps: u64,
     pub tx_bps: u64,
@@ -57,15 +59,6 @@ pub struct SystemSnapshot {
     pub processes: Vec<ProcessSample>,
 }
 
-impl Default for NetSample {
-    fn default() -> Self {
-        Self {
-            rx_bps: 0,
-            tx_bps: 0,
-            history: Vec::new(),
-        }
-    }
-}
 
 pub struct SharedSampler {
     latest: Arc<Mutex<SystemSnapshot>>,
@@ -221,7 +214,7 @@ fn run_loop(latest: Arc<Mutex<SystemSnapshot>>, interval_ms: Arc<Mutex<u64>>) {
         // Network aggregate
         let mut rx_total = 0u64;
         let mut tx_total = 0u64;
-        for (_, data) in networks.iter() {
+        for data in networks.values() {
             rx_total = rx_total.saturating_add(data.received());
             tx_total = tx_total.saturating_add(data.transmitted());
         }

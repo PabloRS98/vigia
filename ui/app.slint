@@ -3,7 +3,6 @@ import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
 import { Sidebar } from "components/sidebar.slint";
 import { Badge } from "components/badge.slint";
-import { Card } from "components/card.slint";
 import { Toast, ToastBar } from "components/toast.slint";
 import { Confirm, ConfirmDialog } from "components/confirm-dialog.slint";
 import { ProcessesPage, ProcessesState, ProcessRow } from "pages/processes.slint";
@@ -13,8 +12,25 @@ import { ServicesPage, ServicesState, ServiceRow } from "pages/services.slint";
 import { PrivacyPage, PrivacyState, TweakRow } from "pages/privacy.slint";
 import { OptimizePage, OptimizeState } from "pages/optimize.slint";
 import { HistoryPage, HistoryState, BackupRow } from "pages/history.slint";
+import { CleanerPage, CleanerState, CleanerRow, DriveRow, LargeFileRow } from "pages/cleaner.slint";
+import { AppsPage, AppsState, AppRow } from "pages/apps.slint";
+import { HomePage, HomeState } from "pages/home.slint";
+import { SettingsPage, SettingsState } from "pages/settings.slint";
 
-export { Theme, Icons, Toast, Confirm, ProcessesState, ProcessRow, PerfState, PerfMetricCard, StartupState, StartupRow, ServicesState, ServiceRow, PrivacyState, TweakRow, OptimizeState, HistoryState, BackupRow }
+export {
+    Theme, Icons, Toast, Confirm,
+    ProcessesState, ProcessRow,
+    PerfState, PerfMetricCard,
+    StartupState, StartupRow,
+    ServicesState, ServiceRow,
+    PrivacyState, TweakRow,
+    OptimizeState,
+    HistoryState, BackupRow,
+    CleanerState, CleanerRow, DriveRow, LargeFileRow,
+    AppsState, AppRow,
+    HomeState,
+    SettingsState
+}
 
 export global Nav {
     in-out property <string> current-page: "home";
@@ -28,57 +44,6 @@ export global Nav {
 export global AdminInfo {
     in-out property <bool> is-admin: false;
     callback relaunch-as-admin();
-}
-
-export global SettingsState {
-    in-out property <int> theme-index: 0; // 0=system, 1=dark, 2=light
-    in-out property <int> refresh-index: 1; // 0=500ms, 1=1000ms, 2=2000ms
-    in-out property <bool> restore-point-before-changes: true;
-    in-out property <bool> replace-taskmgr: false;
-    in-out property <bool> start-with-windows: false;
-    in-out property <bool> can-replace-taskmgr: false;
-    in-out property <string> version: "0.1.0";
-    callback theme-changed(int);
-    callback refresh-changed(int);
-    callback toggle-restore-point(bool);
-    callback toggle-replace-taskmgr(bool);
-    callback toggle-start-with-windows(bool);
-}
-
-component PlaceholderPage inherits VerticalLayout {
-    in property <string> title;
-    in property <string> description;
-    in property <string> icon;
-    alignment: center;
-    padding: 40px;
-
-    Card {
-        width: 460px;
-        pad: 28px;
-        HorizontalLayout {
-            alignment: center;
-            Text {
-                text: root.icon;
-                font-family: Icons.font;
-                font-size: 32px;
-                color: Theme.accent;
-            }
-        }
-        Text {
-            text: root.title;
-            font-size: 18px;
-            font-weight: 600;
-            color: Theme.text;
-            horizontal-alignment: center;
-        }
-        Text {
-            text: root.description;
-            font-size: 13px;
-            color: Theme.text-muted;
-            horizontal-alignment: center;
-            wrap: word-wrap;
-        }
-    }
 }
 
 export component AppWindow inherits Window {
@@ -184,33 +149,17 @@ export component AppWindow inherits Window {
                 vertical-stretch: 1;
                 clip: true;
 
-                if Nav.current-page == "home" : PlaceholderPage {
-                    title: @tr("Resumen del sistema");
-                    description: @tr("Panel de inicio con métricas en vivo, espacio recuperable y optimización con un clic.");
-                    icon: Icons.home;
-                }
+                if Nav.current-page == "home" : HomePage {}
                 if Nav.current-page == "processes" : ProcessesPage {}
                 if Nav.current-page == "performance" : PerformancePage {}
                 if Nav.current-page == "startup" : StartupPage {}
                 if Nav.current-page == "services" : ServicesPage {}
-                if Nav.current-page == "cleaner" : PlaceholderPage {
-                    title: @tr("Limpieza");
-                    description: @tr("Libera espacio eliminando temporales, cachés y archivos grandes.");
-                    icon: Icons.cleaner;
-                }
+                if Nav.current-page == "cleaner" : CleanerPage {}
                 if Nav.current-page == "privacy" : PrivacyPage {}
-                if Nav.current-page == "apps" : PlaceholderPage {
-                    title: @tr("Aplicaciones");
-                    description: @tr("Desinstala programas Win32 y apps de Microsoft Store rápidamente.");
-                    icon: Icons.apps;
-                }
+                if Nav.current-page == "apps" : AppsPage {}
                 if Nav.current-page == "optimize" : OptimizePage {}
                 if Nav.current-page == "history" : HistoryPage {}
-                if Nav.current-page == "settings" : PlaceholderPage {
-                    title: @tr("Ajustes");
-                    description: @tr("Tema, frecuencia de actualización e integración con Windows.");
-                    icon: Icons.settings;
-                }
+                if Nav.current-page == "settings" : SettingsPage {}
             }
         }
     }

@@ -1,8 +1,12 @@
 //! UI-to-core wiring helpers.
 
+pub mod apps;
+pub mod cleaner;
+pub mod home;
 pub mod performance;
 pub mod processes;
 pub mod services;
+pub mod settings;
 pub mod startup;
 pub mod tweaks;
 

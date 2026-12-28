@@ -59,22 +59,20 @@ pub fn wire(ui: &AppWindow) {
     state.on_open_location(move || {
         let Some(ui) = weak.upgrade() else { return };
         let path = ui.global::<ProcessesState>().get_selected_path();
-        if !path.is_empty() {
-            if let Err(e) = open_in_explorer_select(Path::new(path.as_str())) {
+        if !path.is_empty()
+            && let Err(e) = open_in_explorer_select(Path::new(path.as_str())) {
                 crate::app::show_toast(&ui, "error", &e.to_string());
             }
-        }
     });
 
     let weak = ui.as_weak();
     state.on_open_properties(move || {
         let Some(ui) = weak.upgrade() else { return };
         let path = ui.global::<ProcessesState>().get_selected_path();
-        if !path.is_empty() {
-            if let Err(e) = shell_properties(Path::new(path.as_str())) {
+        if !path.is_empty()
+            && let Err(e) = shell_properties(Path::new(path.as_str())) {
                 crate::app::show_toast(&ui, "error", &e.to_string());
             }
-        }
     });
 
     let weak = ui.as_weak();
