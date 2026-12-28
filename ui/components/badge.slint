@@ -1,0 +1,35 @@
+import { Theme } from "../theme.slint";
+
+export component Badge inherits Rectangle {
+    in property <string> text;
+    in property <color> bg: Theme.surface-alt;
+    in property <color> fg: Theme.text-muted;
+    in property <string> icon: "";
+
+    height: 22px;
+    border-radius: 11px;
+    background: bg;
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 4px;
+        alignment: center;
+
+        if icon != "" : Text {
+            text: icon;
+            font-family: "Segoe Fluent Icons";
+            font-size: 10px;
+            color: fg;
+            vertical-alignment: center;
+        }
+
+        Text {
+            text: root.text;
+            font-size: 11px;
+            font-weight: 500;
+            color: fg;
+            vertical-alignment: center;
+        }
+    }
+}

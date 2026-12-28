@@ -1,0 +1,239 @@
+import { Button, LineEdit, Palette } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Sidebar } from "components/sidebar.slint";
+import { Badge } from "components/badge.slint";
+import { Card } from "components/card.slint";
+import { Toast, ToastBar } from "components/toast.slint";
+import { Confirm, ConfirmDialog } from "components/confirm-dialog.slint";
+
+export { Theme, Icons, Toast, Confirm }
+
+export global Nav {
+    in-out property <string> current-page: "home";
+    in-out property <string> page-title: @tr("Inicio");
+    in-out property <string> search-query: "";
+    in-out property <bool> show-search: false;
+    callback navigate(string);
+    callback search-changed(string);
+}
+
+export global AdminInfo {
+    in-out property <bool> is-admin: false;
+    callback relaunch-as-admin();
+}
+
+export global SettingsState {
+    in-out property <int> theme-index: 0; // 0=system, 1=dark, 2=light
+    in-out property <int> refresh-index: 1; // 0=500ms, 1=1000ms, 2=2000ms
+    in-out property <bool> restore-point-before-changes: true;
+    in-out property <bool> replace-taskmgr: false;
+    in-out property <bool> start-with-windows: false;
+    in-out property <bool> can-replace-taskmgr: false;
+    in-out property <string> version: "0.1.0";
+    callback theme-changed(int);
+    callback refresh-changed(int);
+    callback toggle-restore-point(bool);
+    callback toggle-replace-taskmgr(bool);
+    callback toggle-start-with-windows(bool);
+}
+
+component PlaceholderPage inherits VerticalLayout {
+    in property <string> title;
+    in property <string> description;
+    in property <string> icon;
+    alignment: center;
+    padding: 40px;
+
+    Card {
+        width: 460px;
+        pad: 28px;
+        HorizontalLayout {
+            alignment: center;
+            Text {
+                text: root.icon;
+                font-family: Icons.font;
+                font-size: 32px;
+                color: Theme.accent;
+            }
+        }
+        Text {
+            text: root.title;
+            font-size: 18px;
+            font-weight: 600;
+            color: Theme.text;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: root.description;
+            font-size: 13px;
+            color: Theme.text-muted;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: @tr("Vigía");
+    icon: @image-url("../assets/vigia.png");
+    preferred-width: 1180px;
+    preferred-height: 760px;
+    min-width: 900px;
+    min-height: 600px;
+    background: Theme.bg;
+
+    HorizontalLayout {
+        spacing: 0px;
+
+        Sidebar {
+            current-page: Nav.current-page;
+            navigate(page) => { Nav.navigate(page); }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 0px;
+
+            // Header bar
+            Rectangle {
+                height: 60px;
+                background: Theme.bg;
+
+                Rectangle {
+                    y: parent.height - 1px;
+                    width: parent.width;
+                    height: 1px;
+                    background: Theme.border-subtle;
+                }
+
+                HorizontalLayout {
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    spacing: 12px;
+                    alignment: space-between;
+
+                    Text {
+                        text: Nav.page-title;
+                        font-size: 22px;
+                        font-weight: 600;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 10px;
+                        alignment: end;
+
+                        if Nav.show-search : LineEdit {
+                            width: 240px;
+                            height: 32px;
+                            placeholder-text: @tr("Buscar…");
+                            text <=> Nav.search-query;
+                            edited(val) => { Nav.search-changed(val); }
+                        }
+
+                        if AdminInfo.is-admin : Badge {
+                            text: @tr("Administrador");
+                            icon: Icons.shield;
+                            bg: Theme.success-soft;
+                            fg: Theme.success;
+                        }
+
+                        if !AdminInfo.is-admin : HorizontalLayout {
+                            spacing: 8px;
+                            alignment: center;
+
+                            Badge {
+                                text: @tr("Usuario estándar");
+                                bg: Theme.surface-alt;
+                                fg: Theme.text-muted;
+                            }
+
+                            Button {
+                                text: @tr("Reiniciar como administrador");
+                                height: 30px;
+                                clicked => { AdminInfo.relaunch-as-admin(); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Content area
+            Rectangle {
+                vertical-stretch: 1;
+                clip: true;
+
+                if Nav.current-page == "home" : PlaceholderPage {
+                    title: @tr("Resumen del sistema");
+                    description: @tr("Panel de inicio con métricas en vivo, espacio recuperable y optimización con un clic.");
+                    icon: Icons.home;
+                }
+                if Nav.current-page == "processes" : PlaceholderPage {
+                    title: @tr("Procesos");
+                    description: @tr("Monitor de procesos en tiempo real con agrupación, búsqueda y acciones rápidas.");
+                    icon: Icons.processes;
+                }
+                if Nav.current-page == "performance" : PlaceholderPage {
+                    title: @tr("Rendimiento");
+                    description: @tr("Gráficos de CPU, memoria, discos y red.");
+                    icon: Icons.performance;
+                }
+                if Nav.current-page == "startup" : PlaceholderPage {
+                    title: @tr("Arranque");
+                    description: @tr("Gestiona los programas que se inician con Windows.");
+                    icon: Icons.startup;
+                }
+                if Nav.current-page == "services" : PlaceholderPage {
+                    title: @tr("Servicios");
+                    description: @tr("Inicia, detén y configura los servicios de Windows.");
+                    icon: Icons.services;
+                }
+                if Nav.current-page == "cleaner" : PlaceholderPage {
+                    title: @tr("Limpieza");
+                    description: @tr("Libera espacio eliminando temporales, cachés y archivos grandes.");
+                    icon: Icons.cleaner;
+                }
+                if Nav.current-page == "privacy" : PlaceholderPage {
+                    title: @tr("Privacidad y telemetría");
+                    description: @tr("Desactiva telemetría, publicidad y funciones invasivas de Windows.");
+                    icon: Icons.privacy;
+                }
+                if Nav.current-page == "apps" : PlaceholderPage {
+                    title: @tr("Aplicaciones");
+                    description: @tr("Desinstala programas Win32 y apps de Microsoft Store rápidamente.");
+                    icon: Icons.apps;
+                }
+                if Nav.current-page == "optimize" : PlaceholderPage {
+                    title: @tr("Optimización");
+                    description: @tr("Ajustes de rendimiento, interfaz y planes de energía.");
+                    icon: Icons.optimize;
+                }
+                if Nav.current-page == "history" : PlaceholderPage {
+                    title: @tr("Historial de cambios");
+                    description: @tr("Revisa copias de seguridad y deshaz ajustes aplicados.");
+                    icon: Icons.history;
+                }
+                if Nav.current-page == "settings" : PlaceholderPage {
+                    title: @tr("Ajustes");
+                    description: @tr("Tema, frecuencia de actualización e integración con Windows.");
+                    icon: Icons.settings;
+                }
+            }
+        }
+    }
+
+    // Floating toast bar
+    ToastBar {
+        width: min(460px, parent.width - 40px);
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height - 20px;
+    }
+
+    // Modal confirmation overlay
+    ConfirmDialog {
+        width: parent.width;
+        height: parent.height;
+    }
+}

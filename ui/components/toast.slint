@@ -1,0 +1,71 @@
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+
+export global Toast {
+    in-out property <bool> visible: false;
+    in-out property <string> message: "";
+    in-out property <string> kind: "info"; // info | success | warning | error
+    callback dismiss();
+}
+
+export component ToastBar inherits Rectangle {
+    visible: Toast.visible;
+    width: 460px;
+    height: 44px;
+    border-radius: Theme.radius;
+    background: Toast.kind == "success" ? Theme.success-soft
+              : Toast.kind == "warning" ? Theme.warning-soft
+              : Toast.kind == "error" ? Theme.danger-soft
+              : Theme.accent-soft;
+    border-width: 1px;
+    border-color: Toast.kind == "success" ? Theme.success
+                : Toast.kind == "warning" ? Theme.warning
+                : Toast.kind == "error" ? Theme.danger
+                : Theme.accent;
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 10px;
+        spacing: 10px;
+        alignment: center;
+
+        Text {
+            text: Toast.kind == "success" ? Icons.check
+                : Toast.kind == "warning" ? Icons.warning
+                : Toast.kind == "error" ? Icons.close
+                : Icons.info;
+            font-family: Icons.font;
+            font-size: 14px;
+            color: Toast.kind == "success" ? Theme.success
+                 : Toast.kind == "warning" ? Theme.warning
+                 : Toast.kind == "error" ? Theme.danger
+                 : Theme.accent;
+            vertical-alignment: center;
+        }
+
+        Text {
+            text: Toast.message;
+            font-size: 13px;
+            color: Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+
+        TouchArea {
+            width: 24px;
+            height: 24px;
+            mouse-cursor: pointer;
+            clicked => { Toast.dismiss(); }
+
+            Text {
+                text: Icons.close;
+                font-family: Icons.font;
+                font-size: 11px;
+                color: Theme.text-muted;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+}

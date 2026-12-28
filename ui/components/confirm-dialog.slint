@@ -1,0 +1,67 @@
+import { Button } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+
+export global Confirm {
+    in-out property <bool> open: false;
+    in-out property <string> title: "";
+    in-out property <string> body: "";
+    in-out property <string> confirm-label: @tr("Confirmar");
+    in-out property <bool> danger: false;
+    callback accepted();
+    callback cancelled();
+}
+
+export component ConfirmDialog inherits Rectangle {
+    visible: Confirm.open;
+    background: #00000066;
+
+    TouchArea {
+        // Swallow clicks behind the dialog.
+    }
+
+    Rectangle {
+        width: min(460px, parent.width - 48px);
+        background: Theme.surface;
+        border-radius: 10px;
+        border-width: 1px;
+        border-color: Theme.border;
+
+        VerticalLayout {
+            padding: 22px;
+            spacing: 14px;
+
+            Text {
+                text: Confirm.title;
+                font-size: 17px;
+                font-weight: 600;
+                color: Theme.text;
+                wrap: word-wrap;
+            }
+
+            Text {
+                text: Confirm.body;
+                font-size: 13px;
+                color: Theme.text-muted;
+                wrap: word-wrap;
+            }
+
+            Rectangle { height: 4px; }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+
+                Button {
+                    text: @tr("Cancelar");
+                    clicked => { Confirm.cancelled(); }
+                }
+
+                Button {
+                    text: Confirm.confirm-label;
+                    primary: !Confirm.danger;
+                    clicked => { Confirm.accepted(); }
+                }
+            }
+        }
+    }
+}

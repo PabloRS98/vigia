@@ -1,0 +1,193 @@
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+
+component NavItem inherits Rectangle {
+    in property <string> label;
+    in property <string> icon;
+    in property <bool> active;
+    callback clicked();
+
+    height: 36px;
+    border-radius: Theme.radius-sm;
+    background: active ? Theme.accent-soft : (touch.has-hover ? Theme.surface-alt : transparent);
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    if active : Rectangle {
+        x: 0px;
+        y: 8px;
+        width: 3px;
+        height: 20px;
+        border-radius: 2px;
+        background: Theme.accent;
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 10px;
+        alignment: start;
+
+        Text {
+            text: root.icon;
+            font-family: Icons.font;
+            font-size: 15px;
+            color: active ? Theme.accent : Theme.text-muted;
+            vertical-alignment: center;
+            width: 20px;
+            horizontal-alignment: center;
+        }
+
+        Text {
+            text: root.label;
+            font-size: 13px;
+            font-weight: active ? 600 : 400;
+            color: active ? Theme.text : Theme.text-muted;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+component SectionLabel inherits Text {
+    font-size: 10px;
+    font-weight: 600;
+    color: Theme.text-subtle;
+    letter-spacing: 0.8px;
+    height: 22px;
+    vertical-alignment: bottom;
+}
+
+export component Sidebar inherits Rectangle {
+    in property <string> current-page;
+    callback navigate(string);
+
+    width: Theme.sidebar-width;
+    background: Theme.sidebar-bg;
+
+    Rectangle {
+        x: parent.width - 1px;
+        width: 1px;
+        height: parent.height;
+        background: Theme.border;
+    }
+
+    VerticalLayout {
+        padding: 12px;
+        spacing: 3px;
+
+        HorizontalLayout {
+            height: 44px;
+            padding-left: 6px;
+            spacing: 10px;
+            alignment: start;
+
+            Image {
+                source: @image-url("../../assets/vigia.png");
+                width: 26px;
+                height: 26px;
+                y: 9px;
+            }
+
+            VerticalLayout {
+                alignment: center;
+                spacing: 0px;
+                Text {
+                    text: @tr("Vigía");
+                    font-size: 16px;
+                    font-weight: 700;
+                    color: Theme.text;
+                }
+            }
+        }
+
+        Rectangle { height: 6px; }
+
+        NavItem {
+            label: @tr("Inicio");
+            icon: Icons.home;
+            active: current-page == "home";
+            clicked => { root.navigate("home"); }
+        }
+
+        Rectangle { height: 8px; }
+        SectionLabel { text: @tr("MONITOR"); }
+
+        NavItem {
+            label: @tr("Procesos");
+            icon: Icons.processes;
+            active: current-page == "processes";
+            clicked => { root.navigate("processes"); }
+        }
+        NavItem {
+            label: @tr("Rendimiento");
+            icon: Icons.performance;
+            active: current-page == "performance";
+            clicked => { root.navigate("performance"); }
+        }
+        NavItem {
+            label: @tr("Arranque");
+            icon: Icons.startup;
+            active: current-page == "startup";
+            clicked => { root.navigate("startup"); }
+        }
+        NavItem {
+            label: @tr("Servicios");
+            icon: Icons.services;
+            active: current-page == "services";
+            clicked => { root.navigate("services"); }
+        }
+
+        Rectangle { height: 8px; }
+        SectionLabel { text: @tr("SISTEMA"); }
+
+        NavItem {
+            label: @tr("Limpieza");
+            icon: Icons.cleaner;
+            active: current-page == "cleaner";
+            clicked => { root.navigate("cleaner"); }
+        }
+        NavItem {
+            label: @tr("Privacidad");
+            icon: Icons.privacy;
+            active: current-page == "privacy";
+            clicked => { root.navigate("privacy"); }
+        }
+        NavItem {
+            label: @tr("Aplicaciones");
+            icon: Icons.apps;
+            active: current-page == "apps";
+            clicked => { root.navigate("apps"); }
+        }
+        NavItem {
+            label: @tr("Optimización");
+            icon: Icons.optimize;
+            active: current-page == "optimize";
+            clicked => { root.navigate("optimize"); }
+        }
+
+        Rectangle { vertical-stretch: 1; }
+
+        Rectangle {
+            height: 1px;
+            background: Theme.border;
+        }
+        Rectangle { height: 4px; }
+
+        NavItem {
+            label: @tr("Historial de cambios");
+            icon: Icons.history;
+            active: current-page == "history";
+            clicked => { root.navigate("history"); }
+        }
+        NavItem {
+            label: @tr("Ajustes");
+            icon: Icons.settings;
+            active: current-page == "settings";
+            clicked => { root.navigate("settings"); }
+        }
+    }
+}
