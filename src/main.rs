@@ -48,6 +48,9 @@ fn main() {
             _ => None,
         });
 
+    // Clean up any leftover executable from a previous auto-update.
+    core::updater::cleanup_old_exe();
+
     // Single-instance check (skip when taking automated snapshots).
     if snapshot_path.is_none() && !acquire_single_instance() {
         activate_existing_window();
@@ -128,6 +131,11 @@ fn main() {
     app::tweaks::wire(&ui);
     app::apps::wire(&ui);
     app::settings::wire(&ui, &settings);
+
+    // Silent background update check on startup (skip during automated snapshots).
+    if snapshot_path.is_none() && settings.check_updates_on_start {
+        app::settings::start_update_check(&ui, true);
+    }
 
     // Populate initial page if navigating directly.
     match ui.global::<Nav>().get_current_page().as_str() {

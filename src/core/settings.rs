@@ -24,6 +24,7 @@ pub struct Settings {
     pub replace_taskmgr: bool,
     pub start_page: String,
     pub group_processes: bool,
+    pub check_updates_on_start: bool,
 }
 
 impl Default for Settings {
@@ -35,6 +36,7 @@ impl Default for Settings {
             replace_taskmgr: false,
             start_page: "home".to_string(),
             group_processes: true,
+            check_updates_on_start: true,
         }
     }
 }

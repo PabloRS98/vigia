@@ -4,8 +4,14 @@ use crate::core::admin_task::{AdminAction, AdminRequest};
 use crate::core::elevation;
 use crate::core::integration::{is_autostart_enabled, is_installed_exe, set_autostart};
 use crate::core::settings::{Settings, ThemeMode};
+use crate::core::updater::{UpdateInfo, check_for_update, download_and_install};
 use crate::{AppWindow, SettingsState, Theme};
 use slint::ComponentHandle;
+use std::cell::RefCell;
+
+thread_local! {
+    static PENDING_UPDATE: RefCell<Option<UpdateInfo>> = const { RefCell::new(None) };
+}
 
 pub fn wire(ui: &AppWindow, settings: &Settings) {
     let st = ui.global::<SettingsState>();
@@ -24,6 +30,7 @@ pub fn wire(ui: &AppWindow, settings: &Settings) {
     st.set_start_with_windows(is_autostart_enabled());
     st.set_can_replace_taskmgr(is_installed_exe());
     st.set_version(env!("CARGO_PKG_VERSION").into());
+    st.set_check_updates_on_start(settings.check_updates_on_start);
 
     let weak = ui.as_weak();
     st.on_theme_changed(move |idx| {
@@ -92,6 +99,64 @@ pub fn wire(ui: &AppWindow, settings: &Settings) {
     });
 
     let weak = ui.as_weak();
+    st.on_toggle_check_updates(move |val| {
+        let mut s = Settings::load();
+        s.check_updates_on_start = val;
+        let _ = s.save();
+        if let Some(ui) = weak.upgrade() {
+            ui.global::<SettingsState>().set_check_updates_on_start(val);
+        }
+    });
+
+    st.on_open_releases(|| {
+        let _ = std::process::Command::new("explorer.exe")
+            .arg("https://github.com/PabloRS98/vigia/releases")
+            .spawn();
+    });
+
+    let weak = ui.as_weak();
+    st.on_check_updates(move || {
+        if let Some(ui) = weak.upgrade() {
+            start_update_check(&ui, false);
+        }
+    });
+
+    let weak = ui.as_weak();
+    st.on_install_update(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let info = PENDING_UPDATE.with(|c| c.borrow().clone());
+        let Some(info) = info else { return };
+
+        let st = ui.global::<SettingsState>();
+        st.set_updating(true);
+        st.set_update_status(format!("Descargando Vigía v{}…", info.version).into());
+
+        let weak_bg = ui.as_weak();
+        let url = info.download_url.clone();
+        std::thread::spawn(move || {
+            let res = download_and_install(&url);
+            let _ = slint::invoke_from_event_loop(move || match res {
+                Ok(true) => {
+                    let _ = slint::quit_event_loop();
+                }
+                Ok(false) => {
+                    if let Some(ui) = weak_bg.upgrade() {
+                        ui.global::<SettingsState>().set_updating(false);
+                    }
+                }
+                Err(e) => {
+                    if let Some(ui) = weak_bg.upgrade() {
+                        let st = ui.global::<SettingsState>();
+                        st.set_updating(false);
+                        st.set_update_status(e.to_string().into());
+                        crate::app::show_toast(&ui, "warning", &e.to_string());
+                    }
+                }
+            });
+        });
+    });
+
+    let weak = ui.as_weak();
     st.on_toggle_replace_taskmgr(move |val| {
         let Some(ui) = weak.upgrade() else { return };
         if !is_installed_exe() {
@@ -128,5 +193,46 @@ pub fn wire(ui: &AppWindow, settings: &Settings) {
             }
             Err(e) => crate::app::show_toast(&ui, "error", &e.to_string()),
         }
+    });
+}
+
+/// Runs a non-blocking GitHub Releases check. When `silent` is true, only notifies if an update exists.
+pub fn start_update_check(ui: &AppWindow, silent: bool) {
+    let st = ui.global::<SettingsState>();
+    if !silent {
+        st.set_checking_updates(true);
+        st.set_update_status("Buscando actualizaciones en GitHub…".into());
+    }
+    let current = env!("CARGO_PKG_VERSION").to_string();
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let res = check_for_update(&current);
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let st = ui.global::<SettingsState>();
+            st.set_checking_updates(false);
+            match res {
+                Ok(Some(info)) => {
+                    let msg = format!("Nueva versión disponible: {}", info.tag);
+                    PENDING_UPDATE.with(|c| *c.borrow_mut() = Some(info));
+                    st.set_update_available(true);
+                    st.set_update_status(msg.clone().into());
+                    crate::app::show_toast(&ui, "info", &msg);
+                }
+                Ok(None) => {
+                    st.set_update_available(false);
+                    if !silent {
+                        st.set_update_status(format!("Vigía está actualizado (v{current}).").into());
+                        crate::app::show_toast(&ui, "success", "Ya tienes la última versión");
+                    }
+                }
+                Err(e) => {
+                    if !silent {
+                        st.set_update_status(format!("No se pudo comprobar: {e}").into());
+                        crate::app::show_toast(&ui, "warning", &e.to_string());
+                    }
+                }
+            }
+        });
     });
 }

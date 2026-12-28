@@ -12,4 +12,5 @@ pub mod services;
 pub mod settings;
 pub mod startup;
 pub mod tweaks;
+pub mod updater;
 pub mod winutil;

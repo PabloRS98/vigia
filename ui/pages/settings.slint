@@ -1,4 +1,4 @@
-import { ComboBox, ScrollView } from "std-widgets.slint";
+import { Button, ComboBox, ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Card } from "../components/card.slint";
 import { ToggleSwitch } from "../components/toggle-switch.slint";
@@ -12,11 +12,20 @@ export global SettingsState {
     in-out property <bool> start-with-windows: false;
     in-out property <bool> can-replace-taskmgr: false;
     in-out property <string> version: "0.1.0";
+    in-out property <bool> check-updates-on-start: true;
+    in-out property <bool> checking-updates: false;
+    in-out property <bool> updating: false;
+    in-out property <bool> update-available: false;
+    in-out property <string> update-status: @tr("Pulsa «Buscar actualizaciones» para comprobar si hay una nueva versión.");
     callback theme-changed(int);
     callback refresh-changed(int);
     callback toggle-restore-point(bool);
     callback toggle-replace-taskmgr(bool);
     callback toggle-start-with-windows(bool);
+    callback toggle-check-updates(bool);
+    callback check-updates();
+    callback install-update();
+    callback open-releases();
 }
 
 component SettingRow inherits HorizontalLayout {
@@ -129,6 +138,55 @@ export component SettingsPage inherits ScrollView {
                         enabled: SettingsState.can-replace-taskmgr;
                         checked: SettingsState.replace-taskmgr;
                         toggled(v) => { SettingsState.toggle-replace-taskmgr(v); }
+                    }
+                }
+            }
+        }
+
+        Card {
+            pad: 18px;
+            Text {
+                text: @tr("Actualizaciones");
+                font-size: 15px;
+                font-weight: 600;
+                color: Theme.text;
+            }
+            SettingRow {
+                title: @tr("Comprobar actualizaciones al iniciar");
+                description: @tr("Consulta GitHub Releases en segundo plano para avisarte si hay una nueva versión.");
+                ToggleSwitch {
+                    checked: SettingsState.check-updates-on-start;
+                    toggled(v) => { SettingsState.toggle-check-updates(v); }
+                }
+            }
+            Rectangle { height: 1px; background: Theme.border-subtle; }
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: space-between;
+                Text {
+                    text: SettingsState.update-status;
+                    font-size: 12px;
+                    color: SettingsState.update-available ? Theme.accent : Theme.text-muted;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Button {
+                        text: @tr("Ver en GitHub");
+                        clicked => { SettingsState.open-releases(); }
+                    }
+                    Button {
+                        text: SettingsState.checking-updates ? @tr("Buscando…") : @tr("Buscar actualizaciones");
+                        enabled: !SettingsState.checking-updates && !SettingsState.updating;
+                        clicked => { SettingsState.check-updates(); }
+                    }
+                    if SettingsState.update-available : Button {
+                        text: SettingsState.updating ? @tr("Actualizando…") : @tr("Actualizar ahora");
+                        primary: true;
+                        enabled: !SettingsState.updating;
+                        clicked => { SettingsState.install-update(); }
                     }
                 }
             }
