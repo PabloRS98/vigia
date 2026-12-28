@@ -1,6 +1,7 @@
 //! Wiring for the Performance page with 60s / 1h / 24h history and contextual hardware info.
 
 use crate::core::format::{format_bytes, format_percent, format_rate, format_uptime};
+use crate::core::hardware::ram_hardware_info;
 use crate::core::performance::{cpu_arch, try_read_cpu_temp_celsius, windows_version};
 use crate::core::sampler::{SystemSnapshot, sparkline_area_path, sparkline_line_path};
 use crate::{AppWindow, InfoEntry, Nav, PerfMetricCard, PerfState};
@@ -166,6 +167,25 @@ pub fn update(ui: &AppWindow, snap: &SystemSnapshot) {
         fill: net_fill,
     });
 
+    if let Some(ref g) = snap.gpu {
+        let gpu_color = Color::from_rgb_u8(236, 72, 153);
+        let gpu_fill = Color::from_argb_u8(48, 236, 72, 153);
+        let temp_txt = g
+            .temp_celsius
+            .map(|t| format!("{t} °C"))
+            .unwrap_or_else(|| "—".into());
+        cards.push(PerfMetricCard {
+            id: "gpu".into(),
+            title: "GPU".into(),
+            subtitle: format!("{} · {}", temp_txt, format_bytes(g.mem_used_bytes)).into(),
+            value_text: format_percent(g.utilization_pct).into(),
+            line_path: sparkline_line_path(&snap.gpu_history).into(),
+            area_path: sparkline_area_path(&snap.gpu_history).into(),
+            color: gpu_color,
+            fill: gpu_fill,
+        });
+    }
+
     if let Some(active) = cards.iter().find(|c| c.id.as_str() == selected) {
         state.set_main_title(active.title.clone());
         state.set_main_subtitle(active.subtitle.clone());
@@ -193,6 +213,7 @@ pub fn update(ui: &AppWindow, snap: &SystemSnapshot) {
                 "cpu" => &snap.cpu_history,
                 "mem" => &snap.mem_history,
                 "net" => &snap.net.history,
+                "gpu" => &snap.gpu_history,
                 other => other
                     .strip_prefix("disk-")
                     .and_then(|idx| idx.parse::<usize>().ok())
@@ -234,24 +255,76 @@ fn entry(label: &str, value: String) -> InfoEntry {
 }
 
 fn build_info(selected: &str, snap: &SystemSnapshot) -> (&'static str, Vec<InfoEntry>) {
-    if selected == "mem" {
+    if selected == "gpu"
+        && let Some(ref g) = snap.gpu
+    {
         return (
-            "Detalles de Memoria",
+            "Detalles de GPU (NVML Ring-3)",
             vec![
-                entry("En uso", format_bytes(snap.mem_used)),
-                entry("Disponible", format_bytes(snap.mem_available)),
-                entry("Total instalada", format_bytes(snap.mem_total)),
-                entry("Porcentaje de uso", format_percent(snap.mem_percent)),
+                entry("Modelo", g.name.clone()),
+                entry("Uso GPU", format_percent(g.utilization_pct)),
                 entry(
-                    "Archivo de paginación",
+                    "VRAM",
                     format!(
                         "{} / {}",
-                        format_bytes(snap.swap_used),
-                        format_bytes(snap.swap_total)
+                        format_bytes(g.mem_used_bytes),
+                        format_bytes(g.mem_total_bytes)
                     ),
+                ),
+                entry(
+                    "Temperatura",
+                    g.temp_celsius
+                        .map(|t| format!("{t} °C"))
+                        .unwrap_or_else(|| "—".into()),
+                ),
+                entry(
+                    "Potencia",
+                    g.power_watts
+                        .map(|w| format!("{w:.1} W").replace('.', ","))
+                        .unwrap_or_else(|| "—".into()),
+                ),
+                entry(
+                    "Ventilador",
+                    g.fan_pct
+                        .map(|f| format!("{f} %"))
+                        .unwrap_or_else(|| "—".into()),
                 ),
             ],
         );
+    }
+
+    if selected == "mem" {
+        let ram = ram_hardware_info();
+        let mut rows = vec![
+            entry("En uso", format_bytes(snap.mem_used)),
+            entry("Disponible", format_bytes(snap.mem_available)),
+            entry("Total instalada", format_bytes(snap.mem_total)),
+            entry("Porcentaje de uso", format_percent(snap.mem_percent)),
+        ];
+        if !ram.memory_type.is_empty() {
+            rows.push(entry("Tipo (SMBIOS)", ram.memory_type.clone()));
+        }
+        if let Some(sp) = ram.speed_mts {
+            rows.push(entry("Velocidad", format!("{sp} MT/s")));
+        }
+        if ram.total_slots > 0 {
+            rows.push(entry(
+                "Ranuras usadas",
+                format!("{} / {}", ram.populated_slots, ram.total_slots),
+            ));
+        }
+        if !ram.manufacturer.is_empty() {
+            rows.push(entry("Fabricante", ram.manufacturer.clone()));
+        }
+        rows.push(entry(
+            "Archivo de paginación",
+            format!(
+                "{} / {}",
+                format_bytes(snap.swap_used),
+                format_bytes(snap.swap_total)
+            ),
+        ));
+        return ("Detalles de Memoria", rows);
     }
 
     if selected == "net" {

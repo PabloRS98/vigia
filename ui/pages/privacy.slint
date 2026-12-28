@@ -22,6 +22,9 @@ export global PrivacyState {
     in-out property <int> total-count: 0;
     callback apply-recommended();
     callback toggle-tweak(string, bool);
+    callback export-profile();
+    callback import-profile();
+    callback toggle-antidrift();
 }
 
 export component PrivacyPage inherits VerticalLayout {
@@ -51,10 +54,25 @@ export component PrivacyPage inherits VerticalLayout {
             }
         }
 
-        Button {
-            text: @tr("Aplicar recomendados");
-            primary: true;
-            clicked => { PrivacyState.apply-recommended(); }
+        HorizontalLayout {
+            spacing: 8px;
+            Button {
+                text: @tr("Exportar perfil");
+                clicked => { PrivacyState.export-profile(); }
+            }
+            Button {
+                text: @tr("Importar perfil");
+                clicked => { PrivacyState.import-profile(); }
+            }
+            Button {
+                text: @tr("Anti-Drift (WinUpdate)");
+                clicked => { PrivacyState.toggle-antidrift(); }
+            }
+            Button {
+                text: @tr("Aplicar recomendados");
+                primary: true;
+                clicked => { PrivacyState.apply-recommended(); }
+            }
         }
     }
 

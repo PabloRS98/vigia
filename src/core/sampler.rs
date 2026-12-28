@@ -1,6 +1,7 @@
 //! Background system sampler powered by `sysinfo`.
 //! Collects CPU, memory, disks, networks and per-process metrics with 60-sample history.
 
+use crate::core::hardware::{GpuTelemetry, poll_nvidia_gpu};
 use crate::core::history::MetricHistory;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -60,6 +61,8 @@ pub struct SystemSnapshot {
     pub uptime_secs: u64,
     pub disks: Vec<DiskSample>,
     pub net: NetSample,
+    pub gpu: Option<GpuTelemetry>,
+    pub gpu_history: Vec<f32>,
     pub processes: Vec<ProcessSample>,
     pub hour_cpu: Vec<f32>,
     pub hour_mem: Vec<f32>,
@@ -149,6 +152,7 @@ fn run_loop(latest: Arc<Mutex<SystemSnapshot>>, interval_ms: Arc<Mutex<u64>>) {
     let mut cpu_hist: VecDeque<f32> = VecDeque::from(vec![0.0; HISTORY_LEN]);
     let mut mem_hist: VecDeque<f32> = VecDeque::from(vec![0.0; HISTORY_LEN]);
     let mut net_hist: VecDeque<f32> = VecDeque::from(vec![0.0; HISTORY_LEN]);
+    let mut gpu_hist: VecDeque<f32> = VecDeque::from(vec![0.0; HISTORY_LEN]);
     let mut disk_hists: HashMap<String, VecDeque<f32>> = HashMap::new();
     let mut last_tick = Instant::now();
     let mut first = true;
@@ -272,6 +276,11 @@ fn run_loop(latest: Arc<Mutex<SystemSnapshot>>, interval_ms: Arc<Mutex<u64>>) {
             history.save();
         }
 
+        let gpu = poll_nvidia_gpu();
+        if let Some(ref g) = gpu {
+            push_hist(&mut gpu_hist, g.utilization_pct);
+        }
+
         let snap = SystemSnapshot {
             cpu_global,
             cpu_history: cpu_hist.iter().copied().collect(),
@@ -292,6 +301,8 @@ fn run_loop(latest: Arc<Mutex<SystemSnapshot>>, interval_ms: Arc<Mutex<u64>>) {
                 tx_bps,
                 history: net_hist.iter().copied().collect(),
             },
+            gpu,
+            gpu_history: gpu_hist.iter().copied().collect(),
             processes,
             hour_cpu: history.series("hour", "cpu"),
             hour_mem: history.series("hour", "mem"),

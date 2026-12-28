@@ -1,10 +1,12 @@
 pub mod admin_task;
+pub mod antidrift;
 pub mod apps;
 pub mod backup;
 pub mod cleaner;
 pub mod elevation;
 pub mod format;
 pub mod gauge;
+pub mod hardware;
 pub mod history;
 pub mod integration;
 pub mod performance;

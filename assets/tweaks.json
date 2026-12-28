@@ -18,9 +18,9 @@
     "category": "privacy",
     "group": "Telemetría y diagnóstico",
     "title": "Deshabilitar servicios de telemetría",
-    "description": "Deshabilita los servicios DiagTrack y dmwappushservice.",
-    "risk": "safe",
-    "recommended": true,
+    "description": "Deshabilita los servicios DiagTrack y dmwappushservice (solo recomendado en Modo Avanzado; puede afectar a actualizaciones acumulativas).",
+    "risk": "moderate",
+    "recommended": false,
     "requires": "none",
     "ops": [
       { "type": "service", "name": "DiagTrack", "start": "disabled", "default": "auto" },
@@ -346,6 +346,110 @@
     "requires": "none",
     "ops": [
       { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "name": "ShowTaskViewButton", "kind": "dword", "value": 0, "default": 1 }
+    ]
+  },
+  {
+    "id": "taskbar_end_task",
+    "category": "customize",
+    "group": "Barra de tareas (Capa 0)",
+    "title": "Finalizar tarea desde la barra de tareas",
+    "description": "Añade «Finalizar tarea» al menú de clic derecho de cualquier app en la barra (0 MB RAM, nativo).",
+    "risk": "safe",
+    "recommended": true,
+    "requires": "none",
+    "ops": [
+      { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\\TaskbarDeveloperSettings", "name": "TaskbarEndTask", "kind": "dword", "value": 1, "default": 0 }
+    ]
+  },
+  {
+    "id": "clock_seconds",
+    "category": "customize",
+    "group": "Barra de tareas (Capa 0)",
+    "title": "Mostrar segundos en el reloj",
+    "description": "Activa el indicador nativo de segundos en el reloj de la bandeja del sistema.",
+    "risk": "safe",
+    "recommended": false,
+    "requires": "none",
+    "ops": [
+      { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "name": "ShowSecondsInSystemClock", "kind": "dword", "value": 1, "default": 0 }
+    ]
+  },
+  {
+    "id": "last_active_click",
+    "category": "customize",
+    "group": "Barra de tareas (Capa 0)",
+    "title": "Clic directo en última ventana activa",
+    "description": "Al hacer clic en un grupo de ventanas en la barra, abre directamente la última ventana usada.",
+    "risk": "safe",
+    "recommended": true,
+    "requires": "restart_explorer",
+    "ops": [
+      { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "name": "LastActiveClick", "kind": "dword", "value": 1, "default": 0 }
+    ]
+  },
+  {
+    "id": "alttab_windows_only",
+    "category": "customize",
+    "group": "Explorador y navegación (Capa 0)",
+    "title": "Alt+Tab solo ventanas abiertas",
+    "description": "Evita que las pestañas de Microsoft Edge saturen el selector Alt+Tab.",
+    "risk": "safe",
+    "recommended": true,
+    "requires": "none",
+    "ops": [
+      { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "name": "MultiTaskingAltTabFilter", "kind": "dword", "value": 3, "default": 0 }
+    ]
+  },
+  {
+    "id": "explorer_compact_mode",
+    "category": "customize",
+    "group": "Explorador y navegación (Capa 0)",
+    "title": "Vista compacta en el Explorador",
+    "description": "Reduce el espaciado vertical entre filas en el Explorador de archivos.",
+    "risk": "safe",
+    "recommended": false,
+    "requires": "restart_explorer",
+    "ops": [
+      { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "name": "UseCompactMode", "kind": "dword", "value": 1, "default": 0 }
+    ]
+  },
+  {
+    "id": "custom_classic_context",
+    "category": "customize",
+    "group": "Explorador y navegación (Capa 0)",
+    "title": "Menú contextual clásico de clic derecho",
+    "description": "Muestra todas las opciones directamente sin pulsar «Mostrar más opciones».",
+    "risk": "safe",
+    "recommended": false,
+    "requires": "restart_explorer",
+    "ops": [
+      { "type": "reg_key", "hive": "HKCU", "path": "SOFTWARE\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\\InprocServer32", "default_value": "" }
+    ]
+  },
+  {
+    "id": "custom_taskbar_left",
+    "category": "customize",
+    "group": "Barra de tareas (Capa 0)",
+    "title": "Alinear barra de tareas a la izquierda",
+    "description": "Coloca los iconos de la barra de tareas y el botón Inicio a la izquierda.",
+    "risk": "safe",
+    "recommended": false,
+    "requires": "none",
+    "ops": [
+      { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "name": "TaskbarAl", "kind": "dword", "value": 0, "default": 1 }
+    ]
+  },
+  {
+    "id": "custom_show_ext",
+    "category": "customize",
+    "group": "Explorador y navegación (Capa 0)",
+    "title": "Mostrar extensiones de archivo",
+    "description": "Muestra .exe, .pdf, .zip, etc. en el Explorador de archivos.",
+    "risk": "safe",
+    "recommended": true,
+    "requires": "restart_explorer",
+    "ops": [
+      { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "name": "HideFileExt", "kind": "dword", "value": 0, "default": 1 }
     ]
   }
 ]

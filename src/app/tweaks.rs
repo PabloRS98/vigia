@@ -1,6 +1,9 @@
 //! Wiring for Privacy, Optimize and History pages.
 
 use crate::core::admin_task::{AdminAction, AdminRequest};
+use crate::core::antidrift::{
+    export_privacy_profile, import_privacy_profile_hkcu, install_antidrift_task,
+};
 use crate::core::backup::list_backups;
 use crate::core::elevation;
 use crate::core::settings::Settings;
@@ -8,7 +11,9 @@ use crate::core::tweaks::engine::{
     TweakStatus, apply_tweaks, evaluate_status, revert_backup, tweak_requires_admin,
 };
 use crate::core::tweaks::load_catalog;
-use crate::{AppWindow, BackupRow, HistoryState, OptimizeState, PrivacyState, TweakRow};
+use crate::{
+    AppWindow, BackupRow, CustomizeState, HistoryState, OptimizeState, PrivacyState, TweakRow,
+};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::rc::Rc;
 
@@ -25,6 +30,68 @@ pub fn wire(ui: &AppWindow) {
     ui.global::<PrivacyState>().on_apply_recommended(move || {
         if let Some(ui) = weak.upgrade() {
             apply_recommended_privacy(&ui);
+        }
+    });
+
+    let weak = ui.as_weak();
+    ui.global::<PrivacyState>().on_export_profile(move || {
+        if let Some(ui) = weak.upgrade() {
+            match export_privacy_profile() {
+                Ok((p, n)) => crate::app::show_toast(
+                    &ui,
+                    "success",
+                    &format!("Perfil exportado ({n} ajustes) en {}", p.display()),
+                ),
+                Err(e) => crate::app::show_toast(&ui, "error", &e.to_string()),
+            }
+        }
+    });
+
+    let weak = ui.as_weak();
+    ui.global::<PrivacyState>().on_import_profile(move || {
+        if let Some(ui) = weak.upgrade() {
+            match import_privacy_profile_hkcu() {
+                Ok((ok, err)) => {
+                    crate::app::show_toast(
+                        &ui,
+                        "success",
+                        &format!("Perfil reaplicado: {ok} ok, {err} omitidos"),
+                    );
+                    refresh_privacy(&ui);
+                }
+                Err(e) => crate::app::show_toast(&ui, "warning", &e.to_string()),
+            }
+        }
+    });
+
+    let weak = ui.as_weak();
+    ui.global::<PrivacyState>().on_toggle_antidrift(move || {
+        if let Some(ui) = weak.upgrade() {
+            match install_antidrift_task() {
+                Ok(()) => crate::app::show_toast(
+                    &ui,
+                    "success",
+                    "Tarea Anti-Drift activa (Windows Update Evento 19)",
+                ),
+                Err(e) => crate::app::show_toast(&ui, "warning", &e.to_string()),
+            }
+        }
+    });
+
+    let weak = ui.as_weak();
+    ui.global::<CustomizeState>().on_toggle_tweak(move |id, enable| {
+        if let Some(ui) = weak.upgrade() {
+            apply_single(&ui, id.as_str(), enable);
+            refresh_customize(&ui);
+        }
+    });
+
+    let weak = ui.as_weak();
+    ui.global::<CustomizeState>().on_restart_explorer(move || {
+        let _ = crate::core::winutil::run_hidden("taskkill", &["/F", "/IM", "explorer.exe"]);
+        let _ = std::process::Command::new("explorer.exe").spawn();
+        if let Some(ui) = weak.upgrade() {
+            crate::app::show_toast(&ui, "info", "Explorador de Windows reiniciado");
         }
     });
 
@@ -223,6 +290,34 @@ pub fn refresh_optimize(ui: &AppWindow) {
         });
     }
     let st = ui.global::<OptimizeState>();
+    st.set_applied_count(applied);
+    st.set_total_count(rows.len() as i32);
+    st.set_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
+}
+
+pub fn refresh_customize(ui: &AppWindow) {
+    let catalog = load_catalog();
+    let mut rows = Vec::new();
+    let mut applied = 0;
+    for t in catalog.iter().filter(|t| t.category == "customize") {
+        let st = evaluate_status(t);
+        if st == TweakStatus::Applied {
+            applied += 1;
+        }
+        rows.push(TweakRow {
+            id: t.id.clone().into(),
+            group: t.group.clone().into(),
+            title: t.title.clone().into(),
+            description: t.description.clone().into(),
+            risk: t.risk.clone().into(),
+            recommended: t.recommended,
+            needs_admin: tweak_requires_admin(t),
+            requires: t.requires.clone().into(),
+            applied: st == TweakStatus::Applied,
+            status_text: st.label().into(),
+        });
+    }
+    let st = ui.global::<CustomizeState>();
     st.set_applied_count(applied);
     st.set_total_count(rows.len() as i32);
     st.set_rows(ModelRc::from(Rc::new(VecModel::from(rows))));

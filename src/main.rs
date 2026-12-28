@@ -27,6 +27,12 @@ fn main() {
         return;
     }
 
+    // Anti-Drift mode: silently reapply saved HKCU privacy profile after Windows Update Event 19.
+    if args.iter().any(|a| a == "--reapply-privacy") {
+        let _ = core::antidrift::import_privacy_profile_hkcu();
+        return;
+    }
+
     // Optional snapshot mode (compiled only with --features snapshot).
     let snapshot_path = args
         .iter()
@@ -99,6 +105,7 @@ fn main() {
                     "services" => app::services::refresh(&ui),
                     "privacy" => app::tweaks::refresh_privacy(&ui),
                     "optimize" => app::tweaks::refresh_optimize(&ui),
+                    "customize" => app::tweaks::refresh_customize(&ui),
                     "history" => app::tweaks::refresh_history(&ui),
                     "apps" => app::apps::refresh(&ui),
                     _ => {}
@@ -166,6 +173,7 @@ fn main() {
         "services" => app::services::refresh(&ui),
         "privacy" => app::tweaks::refresh_privacy(&ui),
         "optimize" => app::tweaks::refresh_optimize(&ui),
+        "customize" => app::tweaks::refresh_customize(&ui),
         "history" => app::tweaks::refresh_history(&ui),
         "apps" => app::apps::refresh(&ui),
         _ => {}

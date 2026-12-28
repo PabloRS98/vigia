@@ -1,6 +1,6 @@
 [package]
 name = "vigia"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 description = "Administrador de tareas y optimizador gratuito para Windows"
 license = "MIT"
@@ -20,6 +20,8 @@ anyhow = "1"
 thiserror = "2"
 chrono = { version = "0.4", features = ["serde"] }
 walkdir = "2"
+smbios-lib = "0.9"
+nvml-wrapper = "0.13"
 image = { version = "0.25", default-features = false, features = ["png"], optional = true }
 windows = { version = "0.101", features = [
     "Win32_Foundation",
@@ -31,6 +33,7 @@ windows = { version = "0.101", features = [
     "Win32_Graphics_Gdi",
     "Win32_System_Services",
     "Win32_System_Registry",
+    "Win32_System_SystemInformation",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",
     "ApplicationModel",
