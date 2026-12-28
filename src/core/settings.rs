@@ -30,6 +30,7 @@ pub struct Settings {
     pub group_processes: bool,
     pub check_updates_on_start: bool,
     pub background_tracking: bool,
+    pub advanced_mode: bool,
     pub custom_process_groups: Vec<CustomProcessGroup>,
 }
 
@@ -44,6 +45,7 @@ impl Default for Settings {
             group_processes: true,
             check_updates_on_start: true,
             background_tracking: false,
+            advanced_mode: false,
             custom_process_groups: Vec::new(),
         }
     }

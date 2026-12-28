@@ -16,6 +16,7 @@ import { CleanerPage, CleanerState, CleanerRow, DriveRow, LargeFileRow } from "p
 import { AppsPage, AppsState, AppRow } from "pages/apps.slint";
 import { HomePage, HomeState } from "pages/home.slint";
 import { SettingsPage, SettingsState } from "pages/settings.slint";
+import { CustomizePage } from "pages/customize.slint";
 
 export {
     Theme, Icons, Toast, Confirm,
@@ -158,6 +159,7 @@ export component AppWindow inherits Window {
                 if Nav.current-page == "privacy" : PrivacyPage {}
                 if Nav.current-page == "apps" : AppsPage {}
                 if Nav.current-page == "optimize" : OptimizePage {}
+                if Nav.current-page == "customize" : CustomizePage {}
                 if Nav.current-page == "history" : HistoryPage {}
                 if Nav.current-page == "settings" : SettingsPage {}
             }

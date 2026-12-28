@@ -1,0 +1,53 @@
+import { Theme } from "../theme.slint";
+import { Card } from "../components/card.slint";
+import { Badge } from "../components/badge.slint";
+
+export component CustomizePage inherits VerticalLayout {
+    padding: 32px;
+    alignment: center;
+
+    HorizontalLayout {
+        alignment: center;
+
+        Card {
+            width: 560px;
+            pad: 32px;
+
+            HorizontalLayout {
+                alignment: center;
+                spacing: 8px;
+                Text {
+                    text: "\u{E790}";
+                    font-family: "Segoe Fluent Icons";
+                    font-size: 28px;
+                    color: Theme.accent;
+                    vertical-alignment: center;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Badge {
+                        text: @tr("Próximamente");
+                        bg: Theme.accent-soft;
+                        fg: Theme.accent;
+                    }
+                }
+            }
+
+            Text {
+                text: @tr("Personalización de Windows");
+                font-size: 20px;
+                font-weight: 700;
+                color: Theme.text;
+                horizontal-alignment: center;
+            }
+
+            Text {
+                text: @tr("Próximamente podrás personalizar la barra de tareas, añadir widgets ultraligeros y ajustar efectos visuales inspirados en Windhawk, siempre priorizando el máximo rendimiento y cero lag.");
+                font-size: 13px;
+                color: Theme.text-muted;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

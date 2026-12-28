@@ -29,6 +29,7 @@ pub fn wire(ui: &AppWindow, settings: &Settings) {
     st.set_replace_taskmgr(settings.replace_taskmgr);
     st.set_start_with_windows(is_autostart_enabled());
     st.set_background_tracking(settings.background_tracking);
+    st.set_advanced_mode(settings.advanced_mode);
     st.set_can_replace_taskmgr(is_installed_exe());
     st.set_version(env!("CARGO_PKG_VERSION").into());
     st.set_check_updates_on_start(settings.check_updates_on_start);
@@ -96,6 +97,27 @@ pub fn wire(ui: &AppWindow, settings: &Settings) {
                 }
                 Err(e) => crate::app::show_toast(&ui, "error", &e.to_string()),
             }
+        }
+    });
+
+    let weak = ui.as_weak();
+    st.on_toggle_advanced_mode(move |val| {
+        let mut s = Settings::load();
+        s.advanced_mode = val;
+        let _ = s.save();
+        if let Some(ui) = weak.upgrade() {
+            ui.global::<SettingsState>().set_advanced_mode(val);
+            crate::app::tweaks::refresh_privacy(&ui);
+            crate::app::tweaks::refresh_optimize(&ui);
+            crate::app::show_toast(
+                &ui,
+                if val { "warning" } else { "info" },
+                if val {
+                    "Modo avanzado activado: revisa los cambios antes de aplicarlos"
+                } else {
+                    "Modo simple activado"
+                },
+            );
         }
     });
 

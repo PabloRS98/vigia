@@ -5,8 +5,50 @@ use crate::core::performance::{cpu_arch, try_read_cpu_temp_celsius, windows_vers
 use crate::core::sampler::{SystemSnapshot, sparkline_area_path, sparkline_line_path};
 use crate::{AppWindow, InfoEntry, Nav, PerfMetricCard, PerfState};
 use slint::{Color, ComponentHandle, ModelRc, VecModel};
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::{Mutex, OnceLock};
+
+#[derive(Default)]
+struct PerfAnim {
+    series: Vec<f32>,
+    target_last: f32,
+    disp_last: f32,
+    active_live: bool,
+}
+
+thread_local! {
+    static PERF_ANIM: RefCell<PerfAnim> = RefCell::new(PerfAnim::default());
+}
+
+/// Smoothly eases the rightmost point of the live Performance chart at ~30 fps.
+pub fn tick_animation(ui: &AppWindow) {
+    if ui.global::<Nav>().get_current_page() != "performance" {
+        return;
+    }
+    let updated = PERF_ANIM.with(|c| {
+        let mut a = c.borrow_mut();
+        if !a.active_live || a.series.len() < 2 {
+            return None;
+        }
+        let diff = a.target_last - a.disp_last;
+        if diff.abs() <= 0.08 {
+            return None;
+        }
+        a.disp_last += diff * 0.18;
+        let last_idx = a.series.len() - 1;
+        a.series[last_idx] = a.disp_last;
+        Some((
+            sparkline_line_path(&a.series),
+            sparkline_area_path(&a.series),
+        ))
+    });
+    if let Some((line, area)) = updated {
+        let st = ui.global::<PerfState>();
+        st.set_main_line(line.into());
+        st.set_main_area(area.into());
+    }
+}
 
 fn cached_temp() -> Option<f32> {
     static TEMP: OnceLock<Mutex<Option<f32>>> = OnceLock::new();
@@ -143,9 +185,35 @@ pub fn update(ui: &AppWindow, snap: &SystemSnapshot) {
         if let Some(s) = series
             && s.len() >= 2
         {
+            PERF_ANIM.with(|c| c.borrow_mut().active_live = false);
             state.set_main_line(sparkline_line_path(s).into());
             state.set_main_area(sparkline_area_path(s).into());
         } else {
+            let raw_series: &[f32] = match selected.as_str() {
+                "cpu" => &snap.cpu_history,
+                "mem" => &snap.mem_history,
+                "net" => &snap.net.history,
+                other => other
+                    .strip_prefix("disk-")
+                    .and_then(|idx| idx.parse::<usize>().ok())
+                    .and_then(|i| snap.disks.get(i))
+                    .map(|d| d.history.as_slice())
+                    .unwrap_or(&[]),
+            };
+            if raw_series.len() >= 2 {
+                PERF_ANIM.with(|c| {
+                    let mut a = c.borrow_mut();
+                    let target = *raw_series.last().unwrap_or(&0.0);
+                    if a.disp_last == 0.0 && a.target_last == 0.0 {
+                        a.disp_last = target;
+                    }
+                    a.target_last = target;
+                    a.series = raw_series.to_vec();
+                    let last_idx = a.series.len() - 1;
+                    a.series[last_idx] = a.disp_last;
+                    a.active_live = true;
+                });
+            }
             state.set_main_line(active.line_path.clone());
             state.set_main_area(active.area_path.clone());
         }

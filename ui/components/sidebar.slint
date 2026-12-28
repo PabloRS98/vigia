@@ -168,6 +168,12 @@ export component Sidebar inherits Rectangle {
             active: current-page == "optimize";
             clicked => { root.navigate("optimize"); }
         }
+        NavItem {
+            label: @tr("Personalización");
+            icon: "\u{E790}";
+            active: current-page == "customize";
+            clicked => { root.navigate("customize"); }
+        }
 
         Rectangle { vertical-stretch: 1; }
 

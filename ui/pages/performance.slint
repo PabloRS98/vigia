@@ -194,23 +194,32 @@ export component PerformancePage inherits HorizontalLayout {
                 font-weight: 600;
                 color: Theme.text;
             }
-            for row in PerfState.info-rows : HorizontalLayout {
-                height: 22px;
-                Text {
-                    text: row.label;
-                    font-size: 12px;
-                    color: Theme.text-muted;
-                    width: 170px;
-                    vertical-alignment: center;
-                }
-                Text {
-                    text: row.value;
-                    font-size: 12px;
-                    font-weight: 500;
-                    color: Theme.text;
-                    vertical-alignment: center;
-                    overflow: elide;
-                    horizontal-stretch: 1;
+            // Modern stat tile list (2-up feeling via crisp pill rows)
+            for row in PerfState.info-rows : Rectangle {
+                height: 30px;
+                border-radius: 6px;
+                background: Theme.surface-alt;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 12px;
+                    Text {
+                        text: row.label;
+                        font-size: 12px;
+                        color: Theme.text-muted;
+                        width: 170px;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: row.value;
+                        font-size: 12px;
+                        font-weight: 600;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                        horizontal-alignment: right;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
                 }
             }
         }

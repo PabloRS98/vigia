@@ -51,12 +51,12 @@ fn main() {
     // Clean up any leftover executable from a previous auto-update.
     core::updater::cleanup_old_exe();
 
-    // If restarted by the auto-updater, wait briefly for the previous PID to exit.
+    // If restarted by the auto-updater or "relaunch as admin", wait until the previous PID actually exits.
     if let Some(pos) = args.iter().position(|a| a == "--wait-pid")
         && let Some(pid_str) = args.get(pos + 1)
-        && pid_str.parse::<u32>().is_ok()
+        && let Ok(pid) = pid_str.parse::<u32>()
     {
-        std::thread::sleep(std::time::Duration::from_millis(800));
+        wait_for_pid_exit(pid, 5000);
     }
 
     // Single-instance check (skip when taking automated snapshots).
@@ -114,6 +114,7 @@ fn main() {
                     "startup" => app::startup::refresh(&ui),
                     "services" => app::services::apply_filter(&ui),
                     "apps" => app::apps::push_rows(&ui),
+                    "privacy" => app::tweaks::refresh_privacy(&ui),
                     _ => {}
                 }
             }
@@ -189,6 +190,20 @@ fn main() {
         },
     );
 
+    // Smooth 33ms animation timer for Home circular gauges (zero work when settled or off-page).
+    let anim_timer = slint::Timer::default();
+    let weak = ui.as_weak();
+    anim_timer.start(
+        slint::TimerMode::Repeated,
+        std::time::Duration::from_millis(33),
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                app::home::tick_animation(&ui);
+                app::performance::tick_animation(&ui);
+            }
+        },
+    );
+
     // Enable dark title bar on Windows 11 when using dark theme.
     let weak = ui.as_weak();
     slint::Timer::single_shot(std::time::Duration::from_millis(80), move || {
@@ -260,6 +275,7 @@ fn set_nav_page(nav: &Nav<'_>, page: &str) {
         "privacy" => ("Privacidad", true),
         "apps" => ("Aplicaciones", true),
         "optimize" => ("Optimización", false),
+        "customize" => ("Personalización", false),
         "history" => ("Historial de cambios", false),
         "settings" => ("Ajustes", false),
         _ => ("Inicio", false),
@@ -294,6 +310,17 @@ fn apply_dwm_dark_titlebar(ui: &AppWindow, dark: bool) {
                 );
             }
         }
+}
+
+fn wait_for_pid_exit(pid: u32, timeout_ms: u32) {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
+    unsafe {
+        if let Ok(handle) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
+            let _ = WaitForSingleObject(handle, timeout_ms);
+            let _ = CloseHandle(handle);
+        }
+    }
 }
 
 fn acquire_single_instance() -> bool {

@@ -40,13 +40,17 @@ pub fn is_elevated() -> bool {
 }
 
 /// Relaunches the current executable with UAC elevation.
+/// Passes `--wait-pid` so the new elevated instance waits until this process exits before claiming the mutex.
 pub fn relaunch_as_admin() -> Result<()> {
     let exe = std::env::current_exe().context("No se pudo obtener la ruta del ejecutable")?;
     let exe_w = to_wide(&exe.to_string_lossy());
+    let params = format!("--wait-pid {}", std::process::id());
+    let params_w = to_wide(&params);
     let mut sei = SHELLEXECUTEINFOW {
         cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
         lpVerb: w!("runas"),
         lpFile: PCWSTR(exe_w.as_ptr()),
+        lpParameters: PCWSTR(params_w.as_ptr()),
         nShow: SW_SHOWNORMAL.0,
         ..Default::default()
     };

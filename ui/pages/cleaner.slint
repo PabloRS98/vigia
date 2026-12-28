@@ -1,4 +1,4 @@
-import { Button, CheckBox, ListView } from "std-widgets.slint";
+import { Button, CheckBox, ComboBox, ListView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Badge } from "../components/badge.slint";
 import { Card } from "../components/card.slint";
@@ -33,7 +33,9 @@ export global CleanerState {
     in-out property <int> active-tab: 0; // 0=limpieza, 1=unidades, 2=archivos grandes
     in-out property <bool> scanning: false;
     in-out property <bool> scanning-large: false;
-    in-out property <string> large-progress-text: @tr("Pulsa «Buscar > 100 MB» para analizar tu carpeta de usuario.");
+    in-out property <string> large-progress-text: @tr("Elige una unidad y pulsa «Buscar > 100 MB».");
+    in-out property <[string]> large-roots: [@tr("Carpeta de usuario")];
+    in-out property <int> selected-root-index: 0;
     in-out property <string> total-selected-text: "0 B";
     in-out property <string> status-text: @tr("Pulsa «Analizar» para calcular el espacio recuperable.");
     in-out property <[CleanerRow]> rows: [];
@@ -47,6 +49,7 @@ export global CleanerState {
     callback open-cleanmgr();
     callback scan-large();
     callback cancel-large();
+    callback select-large-root(int);
     callback open-large-location(string);
     callback recycle-large(string);
 }
@@ -127,6 +130,13 @@ export component CleanerPage inherits VerticalLayout {
 
         if CleanerState.active-tab == 2 : HorizontalLayout {
             spacing: 8px;
+            ComboBox {
+                width: 170px;
+                model: CleanerState.large-roots;
+                current-index: CleanerState.selected-root-index;
+                enabled: !CleanerState.scanning-large;
+                selected(_val) => { CleanerState.select-large-root(self.current-index); }
+            }
             if CleanerState.scanning-large : Button {
                 text: @tr("Cancelar");
                 clicked => { CleanerState.cancel-large(); }

@@ -11,6 +11,7 @@ export global SettingsState {
     in-out property <bool> replace-taskmgr: false;
     in-out property <bool> start-with-windows: false;
     in-out property <bool> background-tracking: false;
+    in-out property <bool> advanced-mode: false;
     in-out property <bool> can-replace-taskmgr: false;
     in-out property <string> version: "0.1.0";
     in-out property <bool> check-updates-on-start: true;
@@ -24,6 +25,7 @@ export global SettingsState {
     callback toggle-replace-taskmgr(bool);
     callback toggle-start-with-windows(bool);
     callback toggle-background-tracking(bool);
+    callback toggle-advanced-mode(bool);
     callback toggle-check-updates(bool);
     callback check-updates();
     callback install-update();
@@ -83,6 +85,15 @@ export component SettingsPage inherits ScrollView {
                     model: [@tr("Sistema"), @tr("Oscuro"), @tr("Claro")];
                     current-index: SettingsState.theme-index;
                     selected(val) => { SettingsState.theme-changed(self.current-index); }
+                }
+            }
+            Rectangle { height: 1px; background: Theme.border-subtle; }
+            SettingRow {
+                title: @tr("Modo avanzado");
+                description: @tr("Muestra ajustes moderados y avanzados en Privacidad y Optimización. Usa este modo con precaución.");
+                ToggleSwitch {
+                    checked: SettingsState.advanced-mode;
+                    toggled(v) => { SettingsState.toggle-advanced-mode(v); }
                 }
             }
             Rectangle { height: 1px; background: Theme.border-subtle; }

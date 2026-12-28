@@ -22,6 +22,7 @@ thread_local! {
     static SCAN: RefCell<Vec<ScanEntry>> = const { RefCell::new(Vec::new()) };
     static CHECKED: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
     static LARGE_CANCEL: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) };
+    static LARGE_ROOTS: RefCell<Vec<(String, PathBuf)>> = const { RefCell::new(Vec::new()) };
 }
 
 pub fn wire(ui: &AppWindow) {
@@ -50,6 +51,31 @@ pub fn wire(ui: &AppWindow) {
         .collect();
     SCAN.with(|s| *s.borrow_mut() = initial);
     push_rows(ui);
+
+    // Populate drive selector options for Large Files.
+    let mut roots: Vec<(String, PathBuf)> = Vec::new();
+    let user_profile = std::env::var_os("USERPROFILE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("C:\\"));
+    roots.push(("Carpeta de usuario".into(), user_profile));
+    for letter in b'C'..=b'Z' {
+        let drive = format!("{}:\\", letter as char);
+        let p = PathBuf::from(&drive);
+        if p.exists() {
+            roots.push((format!("Unidad {}:", letter as char), p));
+        }
+    }
+    let labels: Vec<slint::SharedString> = roots.iter().map(|(l, _)| l.clone().into()).collect();
+    LARGE_ROOTS.with(|r| *r.borrow_mut() = roots);
+    ui.global::<CleanerState>()
+        .set_large_roots(ModelRc::from(Rc::new(VecModel::from(labels))));
+
+    let weak = ui.as_weak();
+    ui.global::<CleanerState>().on_select_large_root(move |idx| {
+        if let Some(ui) = weak.upgrade() {
+            ui.global::<CleanerState>().set_selected_root_index(idx);
+        }
+    });
 
     let weak = ui.as_weak();
     ui.global::<CleanerState>().on_switch_tab(move |tab| {
@@ -194,11 +220,16 @@ pub fn wire(ui: &AppWindow) {
 
         let st = ui.global::<CleanerState>();
         st.set_scanning_large(true);
-        st.set_large_progress_text("Iniciando búsqueda de archivos mayores de 100 MB…".into());
-
-        let root = std::env::var_os("USERPROFILE")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("C:\\"));
+        let idx = st.get_selected_root_index() as usize;
+        let (label, root) = LARGE_ROOTS.with(|r| {
+            r.borrow()
+                .get(idx)
+                .cloned()
+                .unwrap_or_else(|| ("C:\\".into(), PathBuf::from("C:\\")))
+        });
+        st.set_large_progress_text(
+            format!("Iniciando búsqueda (> 100 MB) en {label} ({})…", root.display()).into(),
+        );
 
         let weak_bg = ui.as_weak();
         let weak_prog = ui.as_weak();

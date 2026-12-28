@@ -30,6 +30,21 @@ pub fn wire(ui: &AppWindow) {
     });
 
     let weak = ui.as_weak();
+    ui.global::<AppsState>().on_sort_by(move |col| {
+        if let Some(ui) = weak.upgrade() {
+            let st = ui.global::<AppsState>();
+            if st.get_sort_col() == col {
+                st.set_sort_desc(!st.get_sort_desc());
+            } else {
+                let desc = col == "size" || col == "used";
+                st.set_sort_col(col);
+                st.set_sort_desc(desc);
+            }
+            push_rows(&ui);
+        }
+    });
+
+    let weak = ui.as_weak();
     ui.global::<AppsState>().on_refresh(move || {
         if let Some(ui) = weak.upgrade() {
             refresh(&ui);
@@ -187,14 +202,29 @@ pub fn push_rows(ui: &AppWindow) {
         let mut sel = 0i32;
 
         if tab == 0 {
+            let sort_col = ui.global::<AppsState>().get_sort_col().to_string();
+            let sort_desc = ui.global::<AppsState>().get_sort_desc();
             WIN32.with(|w| {
-                for a in w.borrow().iter() {
-                    if !query.is_empty()
-                        && !a.display_name.to_lowercase().contains(&query)
-                        && !a.publisher.to_lowercase().contains(&query)
-                    {
-                        continue;
-                    }
+                let mut items: Vec<_> = w
+                    .borrow()
+                    .iter()
+                    .filter(|a| {
+                        query.is_empty()
+                            || a.display_name.to_lowercase().contains(&query)
+                            || a.publisher.to_lowercase().contains(&query)
+                    })
+                    .cloned()
+                    .collect();
+                items.sort_by(|a, b| {
+                    let ord = match sort_col.as_str() {
+                        "publisher" => a.publisher.to_lowercase().cmp(&b.publisher.to_lowercase()),
+                        "used" => a.days_since_use.unwrap_or(-1).cmp(&b.days_since_use.unwrap_or(-1)),
+                        "size" => a.estimated_size_bytes.cmp(&b.estimated_size_bytes),
+                        _ => a.display_name.to_lowercase().cmp(&b.display_name.to_lowercase()),
+                    };
+                    if sort_desc { ord.reverse() } else { ord }
+                });
+                for a in items {
                     let is_chk = checked.contains(&a.key_name);
                     if is_chk {
                         sel += 1;

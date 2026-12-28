@@ -157,10 +157,22 @@ pub fn apply_recommended_privacy(ui: &AppWindow) {
 }
 
 pub fn refresh_privacy(ui: &AppWindow) {
+    let advanced = Settings::load().advanced_mode;
+    let query = ui
+        .global::<crate::Nav>()
+        .get_search_query()
+        .to_string()
+        .to_lowercase();
     let catalog = load_catalog();
     let mut rows = Vec::new();
     let mut applied = 0;
-    for t in catalog.iter().filter(|t| t.category == "privacy") {
+    for t in catalog.iter().filter(|t| {
+        t.category == "privacy"
+            && (advanced || t.risk == "safe")
+            && (query.is_empty()
+                || t.title.to_lowercase().contains(&query)
+                || t.description.to_lowercase().contains(&query))
+    }) {
         let st = evaluate_status(t);
         if st == TweakStatus::Applied {
             applied += 1;
@@ -185,13 +197,14 @@ pub fn refresh_privacy(ui: &AppWindow) {
 }
 
 pub fn refresh_optimize(ui: &AppWindow) {
+    let advanced = Settings::load().advanced_mode;
     let catalog = load_catalog();
     let mut rows = Vec::new();
     let mut applied = 0;
-    for t in catalog
-        .iter()
-        .filter(|t| t.category == "performance" || t.category == "interface")
-    {
+    for t in catalog.iter().filter(|t| {
+        (t.category == "performance" || t.category == "interface")
+            && (advanced || t.risk == "safe")
+    }) {
         let st = evaluate_status(t);
         if st == TweakStatus::Applied {
             applied += 1;

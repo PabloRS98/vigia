@@ -1,5 +1,6 @@
 import { Button, CheckBox, ListView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
 import { Badge } from "../components/badge.slint";
 
 export struct AppRow {
@@ -20,14 +21,48 @@ export global AppsState {
     in-out property <bool> silent-mode: true;
     in-out property <bool> remove-all-users: false;
     in-out property <int> selected-count: 0;
+    in-out property <string> sort-col: "name"; // name | publisher | used | size
+    in-out property <bool> sort-desc: false;
     in-out property <[AppRow]> rows: [];
 
     callback switch-tab(int);
+    callback sort-by(string);
     callback refresh();
     callback toggle-row(string, bool);
     callback toggle-silent(bool);
     callback select-bloatware();
     callback uninstall-selected();
+}
+
+component AppSortHeader inherits TouchArea {
+    in property <string> label;
+    in property <string> sort-key;
+    in property <bool> active;
+    in property <bool> desc;
+    in property <TextHorizontalAlignment> halign: left;
+
+    height: 34px;
+    mouse-cursor: pointer;
+    clicked => { AppsState.sort-by(root.sort-key); }
+
+    HorizontalLayout {
+        spacing: 4px;
+        alignment: root.halign == right ? end : start;
+        Text {
+            text: root.label;
+            font-size: 12px;
+            font-weight: 600;
+            color: active ? Theme.text : Theme.text-muted;
+            vertical-alignment: center;
+        }
+        if active : Text {
+            text: desc ? "\u{E70D}" : "\u{E70E}";
+            font-family: Icons.font;
+            font-size: 9px;
+            color: Theme.accent;
+            vertical-alignment: center;
+        }
+    }
 }
 
 component AppsTab inherits Rectangle {
@@ -129,12 +164,40 @@ export component AppsPage inherits VerticalLayout {
                 HorizontalLayout {
                     padding-left: 14px;
                     padding-right: 14px;
-                    Rectangle { width: 34px; }
-                    Text { horizontal-stretch: 2; min-width: 220px; text: @tr("Nombre"); font-size: 12px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
-                    Text { horizontal-stretch: 1; min-width: 160px; text: @tr("Editor"); font-size: 12px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
+                    spacing: 8px;
+                    Rectangle { width: 26px; }
+                    AppSortHeader {
+                        horizontal-stretch: 2;
+                        min-width: 220px;
+                        label: @tr("Nombre");
+                        sort-key: "name";
+                        active: AppsState.sort-col == "name";
+                        desc: AppsState.sort-desc;
+                    }
+                    AppSortHeader {
+                        horizontal-stretch: 1;
+                        min-width: 160px;
+                        label: @tr("Editor");
+                        sort-key: "publisher";
+                        active: AppsState.sort-col == "publisher";
+                        desc: AppsState.sort-desc;
+                    }
                     Text { width: 100px; text: @tr("Versión"); font-size: 12px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
-                    Text { width: 120px; text: @tr("Sin uso desde"); font-size: 12px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
-                    Text { width: 90px; text: @tr("Tamaño"); font-size: 12px; font-weight: 600; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                    AppSortHeader {
+                        width: 120px;
+                        label: @tr("Sin uso desde");
+                        sort-key: "used";
+                        active: AppsState.sort-col == "used";
+                        desc: AppsState.sort-desc;
+                    }
+                    AppSortHeader {
+                        width: 90px;
+                        label: @tr("Tamaño");
+                        sort-key: "size";
+                        active: AppsState.sort-col == "size";
+                        desc: AppsState.sort-desc;
+                        halign: right;
+                    }
                 }
             }
 
