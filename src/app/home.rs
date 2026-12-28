@@ -2,7 +2,8 @@
 
 use crate::core::cleaner::scan::scan_recommended_bytes;
 use crate::core::format::{format_bytes, format_percent};
-use crate::core::sampler::{SystemSnapshot, sparkline_area_path, sparkline_line_path};
+use crate::core::gauge::donut_arc_path;
+use crate::core::sampler::SystemSnapshot;
 use crate::core::startup::list_startup_items;
 use crate::core::tweaks::engine::{TweakStatus, evaluate_status};
 use crate::core::tweaks::load_catalog;
@@ -26,7 +27,6 @@ pub fn wire(ui: &AppWindow) {
 }
 
 pub fn refresh_summary(ui: &AppWindow) {
-    // Privacy & startup counts (fast registry reads)
     let catalog = load_catalog();
     let priv_items: Vec<_> = catalog.iter().filter(|t| t.category == "privacy").collect();
     let priv_applied = priv_items
@@ -41,7 +41,6 @@ pub fn refresh_summary(ui: &AppWindow) {
     st.set_privacy_text(format!("{priv_applied} / {}", priv_items.len()).into());
     st.set_startup_text(format!("{enabled} habilitados").into());
 
-    // Async quick scan of reclaimable space
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let bytes = scan_recommended_bytes();
@@ -61,8 +60,7 @@ pub fn update_metrics(ui: &AppWindow, snap: &SystemSnapshot) {
     let st = ui.global::<HomeState>();
     st.set_cpu_text(format_percent(snap.cpu_global).into());
     st.set_cpu_sub(format!("{} núcleos · {} MHz", snap.logical_cores, snap.cpu_freq_mhz).into());
-    st.set_cpu_line(sparkline_line_path(&snap.cpu_history).into());
-    st.set_cpu_area(sparkline_area_path(&snap.cpu_history).into());
+    st.set_cpu_arc(donut_arc_path(snap.cpu_global).into());
 
     st.set_mem_text(format_percent(snap.mem_percent).into());
     st.set_mem_sub(
@@ -73,8 +71,7 @@ pub fn update_metrics(ui: &AppWindow, snap: &SystemSnapshot) {
         )
         .into(),
     );
-    st.set_mem_line(sparkline_line_path(&snap.mem_history).into());
-    st.set_mem_area(sparkline_area_path(&snap.mem_history).into());
+    st.set_mem_arc(donut_arc_path(snap.mem_percent).into());
 
     if let Some(d) = snap
         .disks
@@ -97,7 +94,6 @@ pub fn update_metrics(ui: &AppWindow, snap: &SystemSnapshot) {
             )
             .into(),
         );
-        st.set_disk_line(sparkline_line_path(&d.history).into());
-        st.set_disk_area(sparkline_area_path(&d.history).into());
+        st.set_disk_arc(donut_arc_path(pct).into());
     }
 }

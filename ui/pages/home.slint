@@ -2,23 +2,20 @@ import { Button, ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Card } from "../components/card.slint";
-import { Sparkline } from "../components/sparkline.slint";
+import { DonutGauge } from "../components/donut-gauge.slint";
 
 export global HomeState {
     in-out property <string> cpu-text: "0,0 %";
     in-out property <string> cpu-sub: "";
-    in-out property <string> cpu-line: "";
-    in-out property <string> cpu-area: "";
+    in-out property <string> cpu-arc: "";
 
     in-out property <string> mem-text: "0,0 %";
     in-out property <string> mem-sub: "";
-    in-out property <string> mem-line: "";
-    in-out property <string> mem-area: "";
+    in-out property <string> mem-arc: "";
 
     in-out property <string> disk-text: "0,0 %";
     in-out property <string> disk-sub: "";
-    in-out property <string> disk-line: "";
-    in-out property <string> disk-area: "";
+    in-out property <string> disk-arc: "";
 
     in-out property <string> reclaimable-text: "Calculando…";
     in-out property <string> privacy-text: "— / —";
@@ -32,49 +29,49 @@ component StatCard inherits Card {
     in property <string> title;
     in property <string> value;
     in property <string> subtitle;
-    in property <string> line-path;
-    in property <string> area-path;
+    in property <string> arc-path;
     in property <color> stroke;
-    in property <color> fill;
     callback clicked();
 
-    pad: 16px;
+    pad: 18px;
     horizontal-stretch: 1;
 
-    TouchArea {
-        height: 0px;
-        clicked => { root.clicked(); }
-    }
-
     HorizontalLayout {
-        alignment: space-between;
-        Text {
-            text: root.title;
-            font-size: 13px;
-            font-weight: 600;
-            color: Theme.text-muted;
-        }
-        Text {
-            text: root.value;
-            font-size: 20px;
-            font-weight: 700;
-            color: root.stroke;
-        }
-    }
+        spacing: 16px;
+        alignment: start;
 
-    Sparkline {
-        height: 60px;
-        line-path: root.line-path;
-        area-path: root.area-path;
-        stroke: root.stroke;
-        fill: root.fill;
-    }
+        TouchArea {
+            width: 112px;
+            height: 112px;
+            mouse-cursor: pointer;
+            clicked => { root.clicked(); }
 
-    Text {
-        text: root.subtitle;
-        font-size: 11px;
-        color: Theme.text-subtle;
-        overflow: elide;
+            DonutGauge {
+                arc-path: root.arc-path;
+                value-text: root.value;
+                stroke: root.stroke;
+                track: Theme.surface-alt;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 4px;
+
+            Text {
+                text: root.title;
+                font-size: 16px;
+                font-weight: 700;
+                color: Theme.text;
+            }
+            Text {
+                text: root.subtitle;
+                font-size: 12px;
+                color: Theme.text-muted;
+                wrap: word-wrap;
+            }
+        }
     }
 }
 
@@ -125,37 +122,31 @@ export component HomePage inherits ScrollView {
         padding: 20px;
         spacing: 16px;
 
-        // Live metrics row
+        // Live minimalist circular gauge cards
         HorizontalLayout {
             spacing: 14px;
             StatCard {
                 title: @tr("CPU");
                 value: HomeState.cpu-text;
                 subtitle: HomeState.cpu-sub;
-                line-path: HomeState.cpu-line;
-                area-path: HomeState.cpu-area;
+                arc-path: HomeState.cpu-arc;
                 stroke: #3b82f6;
-                fill: #3b82f630;
                 clicked => { HomeState.go-to("performance"); }
             }
             StatCard {
                 title: @tr("Memoria");
                 value: HomeState.mem-text;
                 subtitle: HomeState.mem-sub;
-                line-path: HomeState.mem-line;
-                area-path: HomeState.mem-area;
+                arc-path: HomeState.mem-arc;
                 stroke: #8b5cf6;
-                fill: #8b5cf630;
                 clicked => { HomeState.go-to("performance"); }
             }
             StatCard {
                 title: @tr("Disco principal");
                 value: HomeState.disk-text;
                 subtitle: HomeState.disk-sub;
-                line-path: HomeState.disk-line;
-                area-path: HomeState.disk-area;
+                arc-path: HomeState.disk-arc;
                 stroke: #22c55e;
-                fill: #22c55e30;
                 clicked => { HomeState.go-to("cleaner"); }
             }
         }

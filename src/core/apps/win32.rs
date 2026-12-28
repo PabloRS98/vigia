@@ -1,5 +1,7 @@
 //! Win32 installed applications enumerator (HKLM, HKLM WOW6432Node, HKCU Uninstall keys).
 
+use chrono::NaiveDate;
+use std::path::Path;
 use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ};
 use winreg::{HKEY, RegKey};
 
@@ -11,6 +13,8 @@ pub struct Win32App {
     pub publisher: String,
     pub version: String,
     pub install_date: String,
+    pub days_since_use: Option<i64>,
+    pub last_used_label: String,
     pub estimated_size_bytes: u64,
     pub install_location: String,
     pub uninstall_string: String,
@@ -88,12 +92,17 @@ fn read_uninstall_key(hive: HKEY, subkey: &str, scope: &str, out: &mut Vec<Win32
             continue;
         }
 
+        let days_since_use = estimate_days_since_use(&install_location, &install_date);
+        let last_used_label = format_age(days_since_use);
+
         out.push(Win32App {
             key_name: name,
             display_name,
             publisher,
             version,
             install_date,
+            days_since_use,
+            last_used_label,
             estimated_size_bytes: size_kb as u64 * 1024,
             install_location,
             uninstall_string,
@@ -101,5 +110,63 @@ fn read_uninstall_key(hive: HKEY, subkey: &str, scope: &str, out: &mut Vec<Win32
             is_inno,
             scope: scope.to_string(),
         });
+    }
+}
+
+fn estimate_days_since_use(install_location: &str, install_date: &str) -> Option<i64> {
+    // 1) Try most recent executable/file access or modification time in InstallLocation (shallow).
+    if !install_location.trim().is_empty() {
+        let dir = Path::new(install_location.trim().trim_matches('"'));
+        if dir.is_dir()
+            && let Ok(rd) = std::fs::read_dir(dir)
+        {
+            let mut newest_secs: Option<u64> = None;
+            for entry in rd.flatten().take(40) {
+                if let Ok(meta) = entry.metadata()
+                    && let Ok(t) = meta.accessed().or_else(|_| meta.modified())
+                    && let Ok(elapsed) = t.elapsed()
+                {
+                    let secs = elapsed.as_secs();
+                    newest_secs = Some(newest_secs.map_or(secs, |cur| cur.min(secs)));
+                }
+            }
+            if let Some(secs) = newest_secs {
+                return Some((secs / 86_400) as i64);
+            }
+        }
+    }
+
+    // 2) Fallback to InstallDate (YYYYMMDD).
+    if install_date.len() == 8
+        && let Ok(d) = NaiveDate::parse_from_str(install_date, "%Y%m%d")
+    {
+        let today = chrono::Local::now().date_naive();
+        return Some((today - d).num_days().max(0));
+    }
+    None
+}
+
+pub fn format_age(days: Option<i64>) -> String {
+    let Some(d) = days else {
+        return "—".into();
+    };
+    if d <= 1 {
+        "Reciente".into()
+    } else if d < 30 {
+        format!("Hace {d} días")
+    } else if d < 365 {
+        let m = d / 30;
+        if m == 1 {
+            "Hace 1 mes".into()
+        } else {
+            format!("Hace {m} meses")
+        }
+    } else {
+        let y = d / 365;
+        if y == 1 {
+            "Hace 1 año".into()
+        } else {
+            format!("Hace {y} años")
+        }
     }
 }

@@ -4,6 +4,7 @@ pub mod engine;
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
+use std::sync::OnceLock;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Tweak {
@@ -48,8 +49,11 @@ pub enum TweakOp {
 
 const TWEAKS_JSON: &str = include_str!("../../../assets/tweaks.json");
 
-pub fn load_catalog() -> Vec<Tweak> {
-    serde_json::from_str(TWEAKS_JSON).expect("assets/tweaks.json debe ser válido")
+pub fn load_catalog() -> &'static [Tweak] {
+    static CACHE: OnceLock<Vec<Tweak>> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        serde_json::from_str(TWEAKS_JSON).expect("assets/tweaks.json debe ser válido")
+    })
 }
 
 #[allow(dead_code)]
@@ -79,6 +83,6 @@ mod tests {
     fn catalog_parses_and_is_valid() {
         let tweaks = load_catalog();
         assert!(tweaks.len() >= 20);
-        assert!(validate_catalog(&tweaks).is_ok());
+        assert!(validate_catalog(tweaks).is_ok());
     }
 }

@@ -33,6 +33,7 @@ export global CleanerState {
     in-out property <int> active-tab: 0; // 0=limpieza, 1=unidades, 2=archivos grandes
     in-out property <bool> scanning: false;
     in-out property <bool> scanning-large: false;
+    in-out property <string> large-progress-text: @tr("Pulsa «Buscar > 100 MB» para analizar tu carpeta de usuario.");
     in-out property <string> total-selected-text: "0 B";
     in-out property <string> status-text: @tr("Pulsa «Analizar» para calcular el espacio recuperable.");
     in-out property <[CleanerRow]> rows: [];
@@ -45,6 +46,7 @@ export global CleanerState {
     callback toggle-row(string, bool);
     callback open-cleanmgr();
     callback scan-large();
+    callback cancel-large();
     callback open-large-location(string);
     callback recycle-large(string);
 }
@@ -123,11 +125,18 @@ export component CleanerPage inherits VerticalLayout {
             }
         }
 
-        if CleanerState.active-tab == 2 : Button {
-            text: CleanerState.scanning-large ? @tr("Buscando…") : @tr("Buscar > 100 MB");
-            primary: true;
-            enabled: !CleanerState.scanning-large;
-            clicked => { CleanerState.scan-large(); }
+        if CleanerState.active-tab == 2 : HorizontalLayout {
+            spacing: 8px;
+            if CleanerState.scanning-large : Button {
+                text: @tr("Cancelar");
+                clicked => { CleanerState.cancel-large(); }
+            }
+            Button {
+                text: CleanerState.scanning-large ? @tr("Buscando…") : @tr("Buscar > 100 MB");
+                primary: true;
+                enabled: !CleanerState.scanning-large;
+                clicked => { CleanerState.scan-large(); }
+            }
         }
     }
 
@@ -292,68 +301,83 @@ export component CleanerPage inherits VerticalLayout {
     }
 
     // Tab 2: Large files
-    if CleanerState.active-tab == 2 : Rectangle {
+    if CleanerState.active-tab == 2 : VerticalLayout {
         vertical-stretch: 1;
-        background: Theme.surface;
-        border-radius: Theme.radius;
-        border-width: 1px;
-        border-color: Theme.border;
-        clip: true;
+        spacing: 10px;
 
-        ListView {
-            for f in CleanerState.large-files : Rectangle {
-                height: 48px;
-                Rectangle {
-                    y: parent.height - 1px;
-                    width: parent.width;
-                    height: 1px;
-                    background: Theme.border-subtle;
-                }
-                HorizontalLayout {
-                    padding-left: 14px;
-                    padding-right: 12px;
-                    spacing: 10px;
+        Card {
+            pad: 12px;
+            Text {
+                text: CleanerState.large-progress-text;
+                font-size: 12px;
+                color: CleanerState.scanning-large ? Theme.accent : Theme.text-muted;
+                overflow: elide;
+            }
+        }
 
-                    VerticalLayout {
-                        horizontal-stretch: 1;
-                        alignment: center;
+        Rectangle {
+            vertical-stretch: 1;
+            background: Theme.surface;
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: Theme.border;
+            clip: true;
+
+            ListView {
+                for f in CleanerState.large-files : Rectangle {
+                    height: 48px;
+                    Rectangle {
+                        y: parent.height - 1px;
+                        width: parent.width;
+                        height: 1px;
+                        background: Theme.border-subtle;
+                    }
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 12px;
+                        spacing: 10px;
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            Text {
+                                text: f.name;
+                                font-size: 13px;
+                                font-weight: 500;
+                                color: Theme.text;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: f.path;
+                                font-size: 11px;
+                                color: Theme.text-subtle;
+                                overflow: elide;
+                            }
+                        }
+
                         Text {
-                            text: f.name;
-                            font-size: 13px;
-                            font-weight: 500;
-                            color: Theme.text;
-                            overflow: elide;
+                            width: 90px;
+                            text: f.size-text;
+                            font-size: 12px;
+                            font-weight: 600;
+                            color: Theme.accent;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
                         }
-                        Text {
-                            text: f.path;
-                            font-size: 11px;
-                            color: Theme.text-subtle;
-                            overflow: elide;
-                        }
-                    }
 
-                    Text {
-                        width: 90px;
-                        text: f.size-text;
-                        font-size: 12px;
-                        font-weight: 600;
-                        color: Theme.accent;
-                        horizontal-alignment: right;
-                        vertical-alignment: center;
-                    }
-
-                    VerticalLayout {
-                        alignment: center;
-                        Button {
-                            text: @tr("Abrir");
-                            clicked => { CleanerState.open-large-location(f.path); }
+                        VerticalLayout {
+                            alignment: center;
+                            Button {
+                                text: @tr("Abrir");
+                                clicked => { CleanerState.open-large-location(f.path); }
+                            }
                         }
-                    }
-                    VerticalLayout {
-                        alignment: center;
-                        Button {
-                            text: @tr("Papelera");
-                            clicked => { CleanerState.recycle-large(f.path); }
+                        VerticalLayout {
+                            alignment: center;
+                            Button {
+                                text: @tr("Papelera");
+                                clicked => { CleanerState.recycle-large(f.path); }
+                            }
                         }
                     }
                 }

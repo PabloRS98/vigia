@@ -4,6 +4,8 @@ pub mod backup;
 pub mod cleaner;
 pub mod elevation;
 pub mod format;
+pub mod gauge;
+pub mod history;
 pub mod integration;
 pub mod performance;
 pub mod processes;

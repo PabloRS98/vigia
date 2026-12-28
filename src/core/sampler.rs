@@ -1,6 +1,7 @@
 //! Background system sampler powered by `sysinfo`.
 //! Collects CPU, memory, disks, networks and per-process metrics with 60-sample history.
 
+use crate::core::history::MetricHistory;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -51,12 +52,21 @@ pub struct SystemSnapshot {
     pub logical_cores: usize,
     pub mem_used: u64,
     pub mem_total: u64,
+    pub mem_available: u64,
     pub mem_percent: f32,
+    pub swap_used: u64,
+    pub swap_total: u64,
     pub mem_history: Vec<f32>,
     pub uptime_secs: u64,
     pub disks: Vec<DiskSample>,
     pub net: NetSample,
     pub processes: Vec<ProcessSample>,
+    pub hour_cpu: Vec<f32>,
+    pub hour_mem: Vec<f32>,
+    pub hour_net: Vec<f32>,
+    pub day_cpu: Vec<f32>,
+    pub day_mem: Vec<f32>,
+    pub day_net: Vec<f32>,
 }
 
 
@@ -142,6 +152,8 @@ fn run_loop(latest: Arc<Mutex<SystemSnapshot>>, interval_ms: Arc<Mutex<u64>>) {
     let mut disk_hists: HashMap<String, VecDeque<f32>> = HashMap::new();
     let mut last_tick = Instant::now();
     let mut first = true;
+    let mut history = MetricHistory::load();
+    let mut last_save = Instant::now();
 
     loop {
         if !first {
@@ -170,6 +182,9 @@ fn run_loop(latest: Arc<Mutex<SystemSnapshot>>, interval_ms: Arc<Mutex<u64>>) {
 
         let mem_total = sys.total_memory();
         let mem_used = sys.used_memory();
+        let mem_available = sys.available_memory();
+        let swap_used = sys.used_swap();
+        let swap_total = sys.total_swap();
         let mem_percent = if mem_total > 0 {
             (mem_used as f64 / mem_total as f64 * 100.0) as f32
         } else {
@@ -250,6 +265,13 @@ fn run_loop(latest: Arc<Mutex<SystemSnapshot>>, interval_ms: Arc<Mutex<u64>>) {
             });
         }
 
+        let now_ts = chrono::Utc::now().timestamp();
+        let hist_changed = history.record(now_ts, cpu_global, mem_percent, net_pct);
+        if hist_changed && last_save.elapsed().as_secs() >= 60 {
+            last_save = Instant::now();
+            history.save();
+        }
+
         let snap = SystemSnapshot {
             cpu_global,
             cpu_history: cpu_hist.iter().copied().collect(),
@@ -258,7 +280,10 @@ fn run_loop(latest: Arc<Mutex<SystemSnapshot>>, interval_ms: Arc<Mutex<u64>>) {
             logical_cores,
             mem_used,
             mem_total,
+            mem_available,
             mem_percent,
+            swap_used,
+            swap_total,
             mem_history: mem_hist.iter().copied().collect(),
             uptime_secs: System::uptime().unwrap_or(0),
             disks: disk_samples,
@@ -268,6 +293,12 @@ fn run_loop(latest: Arc<Mutex<SystemSnapshot>>, interval_ms: Arc<Mutex<u64>>) {
                 history: net_hist.iter().copied().collect(),
             },
             processes,
+            hour_cpu: history.series("hour", "cpu"),
+            hour_mem: history.series("hour", "mem"),
+            hour_net: history.series("hour", "net"),
+            day_cpu: history.series("day", "cpu"),
+            day_mem: history.series("day", "mem"),
+            day_net: history.series("day", "net"),
         };
 
         if let Ok(mut g) = latest.lock() {

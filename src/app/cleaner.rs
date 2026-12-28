@@ -2,7 +2,7 @@
 
 use crate::core::admin_task::{AdminAction, AdminRequest};
 use crate::core::cleaner::clean::clean_categories;
-use crate::core::cleaner::large_files::scan_large_files;
+use crate::core::cleaner::large_files::scan_large_files_with_progress;
 use crate::core::cleaner::rules::{find_rule, rules};
 use crate::core::cleaner::scan::{ScanEntry, scan_all};
 use crate::core::elevation;
@@ -15,10 +15,13 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 thread_local! {
     static SCAN: RefCell<Vec<ScanEntry>> = const { RefCell::new(Vec::new()) };
     static CHECKED: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
+    static LARGE_CANCEL: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) };
 }
 
 pub fn wire(ui: &AppWindow) {
@@ -171,18 +174,53 @@ pub fn wire(ui: &AppWindow) {
     });
 
     let weak = ui.as_weak();
+    ui.global::<CleanerState>().on_cancel_large(move || {
+        LARGE_CANCEL.with(|c| {
+            if let Some(flag) = c.borrow().as_ref() {
+                flag.store(true, Ordering::Relaxed);
+            }
+        });
+        if let Some(ui) = weak.upgrade() {
+            ui.global::<CleanerState>()
+                .set_large_progress_text("Cancelando búsqueda…".into());
+        }
+    });
+
+    let weak = ui.as_weak();
     ui.global::<CleanerState>().on_scan_large(move || {
         let Some(ui) = weak.upgrade() else { return };
-        ui.global::<CleanerState>().set_scanning_large(true);
+        let cancel = Arc::new(AtomicBool::new(false));
+        LARGE_CANCEL.with(|c| *c.borrow_mut() = Some(Arc::clone(&cancel)));
+
+        let st = ui.global::<CleanerState>();
+        st.set_scanning_large(true);
+        st.set_large_progress_text("Iniciando búsqueda de archivos mayores de 100 MB…".into());
+
         let root = std::env::var_os("USERPROFILE")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("C:\\"));
 
         let weak_bg = ui.as_weak();
+        let weak_prog = ui.as_weak();
         std::thread::spawn(move || {
-            let files = scan_large_files(&root);
+            let (files, total_scanned, cancelled) =
+                scan_large_files_with_progress(&root, cancel, move |p| {
+                    let msg = format!(
+                        "{} archivos analizados · {} encontrados · {:.1} s · {}",
+                        p.files_scanned, p.matches_found, p.elapsed_secs, p.current_dir
+                    );
+                    let w = weak_prog.clone();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = w.upgrade() {
+                            ui.global::<CleanerState>()
+                                .set_large_progress_text(msg.into());
+                        }
+                    });
+                });
             let _ = slint::invoke_from_event_loop(move || {
+                LARGE_CANCEL.with(|c| *c.borrow_mut() = None);
                 if let Some(ui) = weak_bg.upgrade() {
+                    let count = files.len();
                     let rows: Vec<LargeFileRow> = files
                         .into_iter()
                         .map(|f| LargeFileRow {
@@ -193,6 +231,14 @@ pub fn wire(ui: &AppWindow) {
                         .collect();
                     let st = ui.global::<CleanerState>();
                     st.set_scanning_large(false);
+                    st.set_large_progress_text(
+                        if cancelled {
+                            format!("Búsqueda cancelada ({total_scanned} analizados, {count} mostrados)")
+                        } else {
+                            format!("Completado: {total_scanned} archivos analizados · {count} mayores de 100 MB")
+                        }
+                        .into(),
+                    );
                     st.set_large_files(ModelRc::from(Rc::new(VecModel::from(rows))));
                 }
             });

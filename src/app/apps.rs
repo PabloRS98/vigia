@@ -204,6 +204,7 @@ pub fn push_rows(ui: &AppWindow) {
                         name: a.display_name.clone().into(),
                         publisher: a.publisher.clone().into(),
                         version: a.version.clone().into(),
+                        last_used: a.last_used_label.clone().into(),
                         size_text: if a.estimated_size_bytes > 0 {
                             format_bytes(a.estimated_size_bytes).into()
                         } else {
@@ -246,6 +247,7 @@ pub fn push_rows(ui: &AppWindow) {
                         name: a.display_name.clone().into(),
                         publisher: a.publisher.clone().into(),
                         version: a.version.clone().into(),
+                        last_used: "—".into(),
                         size_text: "Store".into(),
                         badge_text: badge_text.into(),
                         badge_kind: badge_kind.into(),

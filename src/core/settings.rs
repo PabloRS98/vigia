@@ -4,9 +4,8 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
-#[derive(Default)]
 pub enum ThemeMode {
     #[default]
     System,
@@ -14,6 +13,11 @@ pub enum ThemeMode {
     Light,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CustomProcessGroup {
+    pub name: String,
+    pub pattern: String,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -25,6 +29,8 @@ pub struct Settings {
     pub start_page: String,
     pub group_processes: bool,
     pub check_updates_on_start: bool,
+    pub background_tracking: bool,
+    pub custom_process_groups: Vec<CustomProcessGroup>,
 }
 
 impl Default for Settings {
@@ -37,6 +43,8 @@ impl Default for Settings {
             start_page: "home".to_string(),
             group_processes: true,
             check_updates_on_start: true,
+            background_tracking: false,
+            custom_process_groups: Vec::new(),
         }
     }
 }

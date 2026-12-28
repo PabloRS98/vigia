@@ -1,6 +1,7 @@
 //! Bloatware and protected-package classification backed by assets/bloatware.json.
 
 use serde::Deserialize;
+use std::sync::OnceLock;
 
 #[derive(Debug, Clone, Deserialize)]
 struct BloatLists {
@@ -21,8 +22,9 @@ pub enum BloatKind {
 
 const BLOAT_JSON: &str = include_str!("../../../assets/bloatware.json");
 
-fn lists() -> BloatLists {
-    serde_json::from_str(BLOAT_JSON).expect("assets/bloatware.json debe ser válido")
+fn lists() -> &'static BloatLists {
+    static CACHE: OnceLock<BloatLists> = OnceLock::new();
+    CACHE.get_or_init(|| serde_json::from_str(BLOAT_JSON).expect("assets/bloatware.json debe ser válido"))
 }
 
 pub fn classify_package(name: &str) -> BloatKind {

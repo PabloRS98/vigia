@@ -53,7 +53,7 @@ pub fn save_backup(label: &str, tweak_ids: Vec<String>, entries: Vec<BackupEntry
     let dir = backups_dir();
     std::fs::create_dir_all(&dir)?;
     let now = Local::now();
-    let id = now.format("%Y%m%d-%H%M%S").to_string();
+    let id = now.format("%Y%m%d-%H%M%S-%3f").to_string();
     let file = BackupFile {
         id: id.clone(),
         created_at: now.format("%d/%m/%Y %H:%M:%S").to_string(),

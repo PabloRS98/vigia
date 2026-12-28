@@ -1,10 +1,13 @@
-import { Button, CheckBox, ListView } from "std-widgets.slint";
+import { Button, CheckBox, LineEdit, ListView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Card } from "../components/card.slint";
 
 export struct ProcessRow {
     is-header: bool,
+    group-key: string,
+    collapsed: bool,
+    is-custom: bool,
     pid: int,
     name: string,
     cpu-text: string,
@@ -24,11 +27,16 @@ export global ProcessesState {
     in-out property <string> sort-col: "cpu"; // name | pid | cpu | mem | disk
     in-out property <bool> sort-desc: true;
     in-out property <int> total-count: 0;
+    in-out property <string> new-group-name: "";
+    in-out property <string> new-group-pattern: "";
 
     callback toggle-group(bool);
+    callback toggle-group-collapse(string);
+    callback add-custom-group(string, string);
+    callback remove-custom-group(string);
     callback sort-by(string);
     callback select-process(int, string, string);
-    callback kill-selected(bool); // tree?
+    callback kill-selected(bool);
     callback open-location();
     callback open-properties();
     callback search-web();
@@ -72,16 +80,16 @@ component SortHeader inherits TouchArea {
 
 export component ProcessesPage inherits VerticalLayout {
     padding: 16px;
-    spacing: 12px;
+    spacing: 10px;
 
-    // Toolbar
+    // Toolbar + custom group creator
     HorizontalLayout {
         height: 32px;
-        spacing: 12px;
+        spacing: 10px;
         alignment: space-between;
 
         HorizontalLayout {
-            spacing: 14px;
+            spacing: 12px;
             alignment: start;
 
             Text {
@@ -92,9 +100,34 @@ export component ProcessesPage inherits VerticalLayout {
             }
 
             CheckBox {
-                text: @tr("Agrupar por tipo");
+                text: @tr("Agrupar (clic en cabecera para minimizar)");
                 checked: ProcessesState.group-by-type;
                 toggled => { ProcessesState.toggle-group(self.checked); }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: end;
+            LineEdit {
+                width: 120px;
+                height: 28px;
+                placeholder-text: @tr("Nombre grupo");
+                text <=> ProcessesState.new-group-name;
+            }
+            LineEdit {
+                width: 130px;
+                height: 28px;
+                placeholder-text: @tr("Filtro (ej. code)");
+                text <=> ProcessesState.new-group-pattern;
+            }
+            Button {
+                text: @tr("+ Grupo");
+                height: 28px;
+                enabled: ProcessesState.new-group-name != "" && ProcessesState.new-group-pattern != "";
+                clicked => {
+                    ProcessesState.add-custom-group(ProcessesState.new-group-name, ProcessesState.new-group-pattern);
+                }
             }
         }
     }
@@ -185,7 +218,7 @@ export component ProcessesPage inherits VerticalLayout {
                 vertical-stretch: 1;
 
                 for row in ProcessesState.rows : Rectangle {
-                    height: row.is-header ? 30px : 32px;
+                    height: row.is-header ? 32px : 32px;
                     background: row.is-header ? Theme.surface-alt
                               : (row.pid == ProcessesState.selected-pid ? Theme.accent-soft
                               : (rtouch.has-hover ? Theme.surface-alt : transparent));
@@ -197,22 +230,54 @@ export component ProcessesPage inherits VerticalLayout {
                         background: Theme.border-subtle;
                     }
 
-                    if row.is-header : HorizontalLayout {
-                        padding-left: 12px;
-                        Text {
-                            text: row.name;
-                            font-size: 12px;
-                            font-weight: 700;
-                            color: Theme.accent;
-                            vertical-alignment: center;
+                    rtouch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            if row.is-header {
+                                ProcessesState.toggle-group-collapse(row.group-key);
+                            } else {
+                                ProcessesState.select-process(row.pid, row.name, row.exe-path);
+                            }
                         }
                     }
 
-                    rtouch := TouchArea {
-                        enabled: !row.is-header;
-                        mouse-cursor: row.is-header ? default : pointer;
-                        clicked => {
-                            ProcessesState.select-process(row.pid, row.name, row.exe-path);
+                    if row.is-header : HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        spacing: 8px;
+                        alignment: space-between;
+
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Text {
+                                text: row.collapsed ? Icons.chevron-right : Icons.chevron-down;
+                                font-family: Icons.font;
+                                font-size: 10px;
+                                color: row.is-custom ? Theme.warning : Theme.accent;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: row.name;
+                                font-size: 12px;
+                                font-weight: 700;
+                                color: row.is-custom ? Theme.warning : Theme.accent;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        if row.is-custom : TouchArea {
+                            width: 24px;
+                            height: 24px;
+                            mouse-cursor: pointer;
+                            clicked => { ProcessesState.remove-custom-group(row.group-key); }
+                            Text {
+                                text: Icons.close;
+                                font-family: Icons.font;
+                                font-size: 10px;
+                                color: Theme.text-muted;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
                         }
                     }
 

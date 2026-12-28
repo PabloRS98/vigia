@@ -10,6 +10,7 @@ export global SettingsState {
     in-out property <bool> restore-point-before-changes: true;
     in-out property <bool> replace-taskmgr: false;
     in-out property <bool> start-with-windows: false;
+    in-out property <bool> background-tracking: false;
     in-out property <bool> can-replace-taskmgr: false;
     in-out property <string> version: "0.1.0";
     in-out property <bool> check-updates-on-start: true;
@@ -22,6 +23,7 @@ export global SettingsState {
     callback toggle-restore-point(bool);
     callback toggle-replace-taskmgr(bool);
     callback toggle-start-with-windows(bool);
+    callback toggle-background-tracking(bool);
     callback toggle-check-updates(bool);
     callback check-updates();
     callback install-update();
@@ -119,6 +121,15 @@ export component SettingsPage inherits ScrollView {
                 ToggleSwitch {
                     checked: SettingsState.start-with-windows;
                     toggled(v) => { SettingsState.toggle-start-with-windows(v); }
+                }
+            }
+            Rectangle { height: 1px; background: Theme.border-subtle; }
+            SettingRow {
+                title: @tr("Seguimiento en segundo plano (1 h / 24 h)");
+                description: @tr("Mantiene el muestreo ligero para guardar histórico de CPU, memoria y red aunque no mires la ventana.");
+                ToggleSwitch {
+                    checked: SettingsState.background-tracking;
+                    toggled(v) => { SettingsState.toggle-background-tracking(v); }
                 }
             }
             Rectangle { height: 1px; background: Theme.border-subtle; }

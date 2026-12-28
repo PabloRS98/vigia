@@ -1,20 +1,43 @@
-//! Wiring for the Performance page.
+//! Wiring for the Performance page with 60s / 1h / 24h history and contextual hardware info.
 
 use crate::core::format::{format_bytes, format_percent, format_rate, format_uptime};
-use crate::core::performance::windows_version;
+use crate::core::performance::{cpu_arch, try_read_cpu_temp_celsius, windows_version};
 use crate::core::sampler::{SystemSnapshot, sparkline_area_path, sparkline_line_path};
-use crate::{AppWindow, Nav, PerfMetricCard, PerfState};
+use crate::{AppWindow, InfoEntry, Nav, PerfMetricCard, PerfState};
 use slint::{Color, ComponentHandle, ModelRc, VecModel};
 use std::rc::Rc;
+use std::sync::{Mutex, OnceLock};
+
+fn cached_temp() -> Option<f32> {
+    static TEMP: OnceLock<Mutex<Option<f32>>> = OnceLock::new();
+    let m = TEMP.get_or_init(|| {
+        let cell = Mutex::new(None);
+        // Fetch once in background so UI never blocks.
+        std::thread::spawn(|| {
+            let t = try_read_cpu_temp_celsius();
+            if let Some(m) = TEMP.get()
+                && let Ok(mut g) = m.lock()
+            {
+                *g = t;
+            }
+        });
+        cell
+    });
+    m.lock().ok().and_then(|g| *g)
+}
 
 pub fn wire(ui: &AppWindow) {
-    let state = ui.global::<PerfState>();
-    state.set_windows_version(windows_version().into());
-
     let weak = ui.as_weak();
-    state.on_select_metric(move |id| {
+    ui.global::<PerfState>().on_select_metric(move |id| {
         if let Some(ui) = weak.upgrade() {
             ui.global::<PerfState>().set_selected_id(id);
+        }
+    });
+
+    let weak = ui.as_weak();
+    ui.global::<PerfState>().on_select_range(move |range| {
+        if let Some(ui) = weak.upgrade() {
+            ui.global::<PerfState>().set_time_range(range);
         }
     });
 }
@@ -26,6 +49,7 @@ pub fn update(ui: &AppWindow, snap: &SystemSnapshot) {
 
     let state = ui.global::<PerfState>();
     let selected = state.get_selected_id().to_string();
+    let range = state.get_time_range().to_string();
 
     let cpu_color = Color::from_rgb_u8(59, 130, 246);
     let cpu_fill = Color::from_argb_u8(48, 59, 130, 246);
@@ -36,21 +60,14 @@ pub fn update(ui: &AppWindow, snap: &SystemSnapshot) {
     let net_color = Color::from_rgb_u8(245, 158, 11);
     let net_fill = Color::from_argb_u8(48, 245, 158, 11);
 
-    let cpu_line = sparkline_line_path(&snap.cpu_history);
-    let cpu_area = sparkline_area_path(&snap.cpu_history);
-    let mem_line = sparkline_line_path(&snap.mem_history);
-    let mem_area = sparkline_area_path(&snap.mem_history);
-    let net_line = sparkline_line_path(&snap.net.history);
-    let net_area = sparkline_area_path(&snap.net.history);
-
     let mut cards = vec![
         PerfMetricCard {
             id: "cpu".into(),
             title: "CPU".into(),
             subtitle: format!("{} núcleos", snap.logical_cores).into(),
             value_text: format_percent(snap.cpu_global).into(),
-            line_path: cpu_line.clone().into(),
-            area_path: cpu_area.clone().into(),
+            line_path: sparkline_line_path(&snap.cpu_history).into(),
+            area_path: sparkline_area_path(&snap.cpu_history).into(),
             color: cpu_color,
             fill: cpu_fill,
         },
@@ -64,8 +81,8 @@ pub fn update(ui: &AppWindow, snap: &SystemSnapshot) {
             )
             .into(),
             value_text: format_percent(snap.mem_percent).into(),
-            line_path: mem_line.clone().into(),
-            area_path: mem_area.clone().into(),
+            line_path: sparkline_line_path(&snap.mem_history).into(),
+            area_path: sparkline_area_path(&snap.mem_history).into(),
             color: mem_color,
             fill: mem_fill,
         },
@@ -78,17 +95,14 @@ pub fn update(ui: &AppWindow, snap: &SystemSnapshot) {
         } else {
             0.0
         };
-        let id = format!("disk-{i}");
-        let line = sparkline_line_path(&d.history);
-        let area = sparkline_area_path(&d.history);
         cards.push(PerfMetricCard {
-            id: id.into(),
+            id: format!("disk-{i}").into(),
             title: format!("Disco {}", d.mount.trim_end_matches('\\')).into(),
             subtitle: format!("L: {} · E: {}", format_rate(d.read_bps), format_rate(d.write_bps))
                 .into(),
             value_text: format_percent(pct).into(),
-            line_path: line.into(),
-            area_path: area.into(),
+            line_path: sparkline_line_path(&d.history).into(),
+            area_path: sparkline_area_path(&d.history).into(),
             color: disk_color,
             fill: disk_fill,
         });
@@ -104,8 +118,8 @@ pub fn update(ui: &AppWindow, snap: &SystemSnapshot) {
         )
         .into(),
         value_text: format_rate(snap.net.rx_bps.saturating_add(snap.net.tx_bps)).into(),
-        line_path: net_line.clone().into(),
-        area_path: net_area.clone().into(),
+        line_path: sparkline_line_path(&snap.net.history).into(),
+        area_path: sparkline_area_path(&snap.net.history).into(),
         color: net_color,
         fill: net_fill,
     });
@@ -114,24 +128,122 @@ pub fn update(ui: &AppWindow, snap: &SystemSnapshot) {
         state.set_main_title(active.title.clone());
         state.set_main_subtitle(active.subtitle.clone());
         state.set_main_value(active.value_text.clone());
-        state.set_main_line(active.line_path.clone());
-        state.set_main_area(active.area_path.clone());
         state.set_main_color(active.color);
         state.set_main_fill(active.fill);
+
+        let series: Option<&[f32]> = match (selected.as_str(), range.as_str()) {
+            ("cpu", "hour") => Some(&snap.hour_cpu),
+            ("cpu", "day") => Some(&snap.day_cpu),
+            ("mem", "hour") => Some(&snap.hour_mem),
+            ("mem", "day") => Some(&snap.day_mem),
+            ("net", "hour") => Some(&snap.hour_net),
+            ("net", "day") => Some(&snap.day_net),
+            _ => None,
+        };
+        if let Some(s) = series
+            && s.len() >= 2
+        {
+            state.set_main_line(sparkline_line_path(s).into());
+            state.set_main_area(sparkline_area_path(s).into());
+        } else {
+            state.set_main_line(active.line_path.clone());
+            state.set_main_area(active.area_path.clone());
+        }
     }
 
+    // Contextual info panel based on selected metric
+    let (info_title, info_rows) = build_info(&selected, snap);
+    state.set_info_title(info_title.into());
+    state.set_info_rows(ModelRc::from(Rc::new(VecModel::from(info_rows))));
     state.set_cards(ModelRc::from(Rc::new(VecModel::from(cards))));
-    state.set_cpu_brand(snap.cpu_brand.clone().into());
-    state.set_cpu_cores(snap.logical_cores.to_string().into());
-    state.set_cpu_freq(format!("{} MHz", snap.cpu_freq_mhz).into());
-    state.set_mem_summary(
-        format!(
-            "{} en uso de {} ({})",
-            format_bytes(snap.mem_used),
-            format_bytes(snap.mem_total),
-            format_percent(snap.mem_percent)
-        )
-        .into(),
-    );
-    state.set_uptime_text(format_uptime(snap.uptime_secs).into());
+}
+
+fn entry(label: &str, value: String) -> InfoEntry {
+    InfoEntry {
+        label: label.into(),
+        value: value.into(),
+    }
+}
+
+fn build_info(selected: &str, snap: &SystemSnapshot) -> (&'static str, Vec<InfoEntry>) {
+    if selected == "mem" {
+        return (
+            "Detalles de Memoria",
+            vec![
+                entry("En uso", format_bytes(snap.mem_used)),
+                entry("Disponible", format_bytes(snap.mem_available)),
+                entry("Total instalada", format_bytes(snap.mem_total)),
+                entry("Porcentaje de uso", format_percent(snap.mem_percent)),
+                entry(
+                    "Archivo de paginación",
+                    format!(
+                        "{} / {}",
+                        format_bytes(snap.swap_used),
+                        format_bytes(snap.swap_total)
+                    ),
+                ),
+            ],
+        );
+    }
+
+    if selected == "net" {
+        return (
+            "Detalles de Red",
+            vec![
+                entry("Descarga actual", format_rate(snap.net.rx_bps)),
+                entry("Subida actual", format_rate(snap.net.tx_bps)),
+                entry(
+                    "Tráfico combinado",
+                    format_rate(snap.net.rx_bps.saturating_add(snap.net.tx_bps)),
+                ),
+                entry(
+                    "Muestras guardadas",
+                    format!("{} (1 h) · {} (24 h)", snap.hour_net.len(), snap.day_net.len()),
+                ),
+            ],
+        );
+    }
+
+    if let Some(idx_str) = selected.strip_prefix("disk-")
+        && let Ok(i) = idx_str.parse::<usize>()
+        && let Some(d) = snap.disks.get(i)
+    {
+        let used = d.total_bytes.saturating_sub(d.available_bytes);
+        let pct = if d.total_bytes > 0 {
+            used as f32 / d.total_bytes as f32 * 100.0
+        } else {
+            0.0
+        };
+        return (
+            "Detalles del Disco",
+            vec![
+                entry("Volumen", d.name.clone()),
+                entry("Punto de montaje", d.mount.clone()),
+                entry("Espacio usado", format!("{} ({})", format_bytes(used), format_percent(pct))),
+                entry("Espacio libre", format_bytes(d.available_bytes)),
+                entry("Capacidad total", format_bytes(d.total_bytes)),
+                entry(
+                    "Actividad actual",
+                    format!("Lectura {} · Escritura {}", format_rate(d.read_bps), format_rate(d.write_bps)),
+                ),
+            ],
+        );
+    }
+
+    let temp_str = cached_temp()
+        .map(|t| format!("{t:.1} °C").replace('.', ","))
+        .unwrap_or_else(|| "No disponible sin permisos/sensor ACPI".into());
+
+    (
+        "Detalles de CPU",
+        vec![
+            entry("Procesador", snap.cpu_brand.clone()),
+            entry("Arquitectura", cpu_arch().into()),
+            entry("Núcleos lógicos", snap.logical_cores.to_string()),
+            entry("Frecuencia base", format!("{} MHz", snap.cpu_freq_mhz)),
+            entry("Temperatura (ACPI)", temp_str),
+            entry("Tiempo activo", format_uptime(snap.uptime_secs)),
+            entry("Sistema operativo", windows_version().into()),
+        ],
+    )
 }

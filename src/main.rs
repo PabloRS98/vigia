@@ -51,6 +51,14 @@ fn main() {
     // Clean up any leftover executable from a previous auto-update.
     core::updater::cleanup_old_exe();
 
+    // If restarted by the auto-updater, wait briefly for the previous PID to exit.
+    if let Some(pos) = args.iter().position(|a| a == "--wait-pid")
+        && let Some(pid_str) = args.get(pos + 1)
+        && pid_str.parse::<u32>().is_ok()
+    {
+        std::thread::sleep(std::time::Duration::from_millis(800));
+    }
+
     // Single-instance check (skip when taking automated snapshots).
     if snapshot_path.is_none() && !acquire_single_instance() {
         activate_existing_window();
@@ -93,6 +101,19 @@ fn main() {
                     "optimize" => app::tweaks::refresh_optimize(&ui),
                     "history" => app::tweaks::refresh_history(&ui),
                     "apps" => app::apps::refresh(&ui),
+                    _ => {}
+                }
+            }
+        });
+
+        let weak = ui.as_weak();
+        nav.on_search_changed(move |_q| {
+            if let Some(ui) = weak.upgrade() {
+                let page = ui.global::<Nav>().get_current_page().to_string();
+                match page.as_str() {
+                    "startup" => app::startup::refresh(&ui),
+                    "services" => app::services::apply_filter(&ui),
+                    "apps" => app::apps::push_rows(&ui),
                     _ => {}
                 }
             }

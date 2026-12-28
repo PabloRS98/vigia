@@ -1,0 +1,52 @@
+import { Theme } from "../theme.slint";
+
+export component DonutGauge inherits Rectangle {
+    in property <string> arc-path;
+    in property <string> value-text;
+    in property <color> stroke: Theme.accent;
+    in property <color> track: Theme.surface-alt;
+
+    width: 112px;
+    height: 112px;
+    background: transparent;
+
+    // Background track circle
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        commands: "M 50 10 A 40 40 0 1 1 49.99 10 Z";
+        fill: transparent;
+        stroke: root.track;
+        stroke-width: 9px;
+    }
+
+    // Active progress arc
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        commands: root.arc-path;
+        fill: transparent;
+        stroke: root.stroke;
+        stroke-width: 9px;
+        stroke-line-cap: round;
+    }
+
+    Text {
+        text: root.value-text;
+        font-size: 18px;
+        font-weight: 700;
+        color: Theme.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        width: parent.width;
+        height: parent.height;
+    }
+}

@@ -14,8 +14,14 @@ export struct PerfMetricCard {
     fill: color,
 }
 
+export struct InfoEntry {
+    label: string,
+    value: string,
+}
+
 export global PerfState {
     in-out property <string> selected-id: "cpu";
+    in-out property <string> time-range: "live"; // live | hour | day
     in-out property <[PerfMetricCard]> cards: [];
     in-out property <string> main-title: "CPU";
     in-out property <string> main-subtitle: "";
@@ -24,34 +30,34 @@ export global PerfState {
     in-out property <string> main-area: "";
     in-out property <color> main-color: #3b82f6;
     in-out property <color> main-fill: #3b82f630;
-    in-out property <string> cpu-brand: "";
-    in-out property <string> cpu-cores: "";
-    in-out property <string> cpu-freq: "";
-    in-out property <string> mem-summary: "";
-    in-out property <string> uptime-text: "";
-    in-out property <string> windows-version: "";
+    in-out property <string> info-title: @tr("Detalles de CPU");
+    in-out property <[InfoEntry]> info-rows: [];
     callback select-metric(string);
+    callback select-range(string);
 }
 
-component InfoPair inherits HorizontalLayout {
+component RangeBtn inherits Rectangle {
     in property <string> label;
     in property <string> value;
-    height: 22px;
-    Text {
-        text: root.label;
-        font-size: 12px;
-        color: Theme.text-muted;
-        width: 150px;
-        vertical-alignment: center;
+    in property <bool> active;
+    width: 62px;
+    height: 26px;
+    border-radius: 5px;
+    background: active ? Theme.accent-soft : (touch.has-hover ? Theme.surface-alt : transparent);
+    border-width: 1px;
+    border-color: active ? Theme.accent : Theme.border;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { PerfState.select-range(root.value); }
     }
     Text {
-        text: root.value;
-        font-size: 12px;
-        font-weight: 500;
-        color: Theme.text;
+        text: root.label;
+        font-size: 11px;
+        font-weight: active ? 600 : 400;
+        color: active ? Theme.accent : Theme.text-muted;
+        horizontal-alignment: center;
         vertical-alignment: center;
-        overflow: elide;
-        horizontal-stretch: 1;
     }
 }
 
@@ -59,16 +65,16 @@ export component PerformancePage inherits HorizontalLayout {
     padding: 16px;
     spacing: 16px;
 
-    // Left selector column
+    // Left selector column (wider sparklines)
     ScrollView {
-        width: 240px;
+        width: 280px;
 
         VerticalLayout {
             spacing: 8px;
             alignment: start;
 
             for c in PerfState.cards : Rectangle {
-                height: 76px;
+                height: 78px;
                 border-radius: Theme.radius;
                 background: c.id == PerfState.selected-id ? Theme.accent-soft : Theme.surface;
                 border-width: 1px;
@@ -81,10 +87,10 @@ export component PerformancePage inherits HorizontalLayout {
 
                 HorizontalLayout {
                     padding: 10px;
-                    spacing: 10px;
+                    spacing: 12px;
 
                     Sparkline {
-                        width: 72px;
+                        width: 104px;
                         height: 54px;
                         line-path: c.line-path;
                         area-path: c.area-path;
@@ -147,12 +153,23 @@ export component PerformancePage inherits HorizontalLayout {
                         color: Theme.text-muted;
                     }
                 }
-                Text {
-                    text: PerfState.main-value;
-                    font-size: 28px;
-                    font-weight: 700;
-                    color: PerfState.main-color;
-                    vertical-alignment: center;
+                HorizontalLayout {
+                    spacing: 14px;
+                    alignment: end;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: center;
+                        RangeBtn { label: "60 s"; value: "live"; active: PerfState.time-range == "live"; }
+                        RangeBtn { label: "1 h"; value: "hour"; active: PerfState.time-range == "hour"; }
+                        RangeBtn { label: "24 h"; value: "day"; active: PerfState.time-range == "day"; }
+                    }
+                    Text {
+                        text: PerfState.main-value;
+                        font-size: 26px;
+                        font-weight: 700;
+                        color: PerfState.main-color;
+                        vertical-alignment: center;
+                    }
                 }
             }
 
@@ -160,7 +177,7 @@ export component PerformancePage inherits HorizontalLayout {
 
             Sparkline {
                 vertical-stretch: 1;
-                min-height: 220px;
+                min-height: 200px;
                 show-grid: true;
                 line-path: PerfState.main-line;
                 area-path: PerfState.main-area;
@@ -172,17 +189,30 @@ export component PerformancePage inherits HorizontalLayout {
         Card {
             pad: 16px;
             Text {
-                text: @tr("Información del sistema");
+                text: PerfState.info-title;
                 font-size: 14px;
                 font-weight: 600;
                 color: Theme.text;
             }
-            InfoPair { label: @tr("Procesador"); value: PerfState.cpu-brand; }
-            InfoPair { label: @tr("Núcleos lógicos"); value: PerfState.cpu-cores; }
-            InfoPair { label: @tr("Frecuencia base"); value: PerfState.cpu-freq; }
-            InfoPair { label: @tr("Memoria"); value: PerfState.mem-summary; }
-            InfoPair { label: @tr("Tiempo activo"); value: PerfState.uptime-text; }
-            InfoPair { label: @tr("Sistema operativo"); value: PerfState.windows-version; }
+            for row in PerfState.info-rows : HorizontalLayout {
+                height: 22px;
+                Text {
+                    text: row.label;
+                    font-size: 12px;
+                    color: Theme.text-muted;
+                    width: 170px;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: row.value;
+                    font-size: 12px;
+                    font-weight: 500;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+            }
         }
     }
 }

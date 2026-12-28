@@ -69,12 +69,17 @@ pub fn check_for_update(current_version: &str) -> Result<Option<UpdateInfo>> {
         "curl.exe",
         &[
             "-fsSL",
+            "--proto",
+            "=https",
+            "--tlsv1.2",
+            "--connect-timeout",
+            "10",
+            "--max-time",
+            "15",
             "-H",
             "User-Agent: vigia-updater",
             "-H",
             "Accept: application/vnd.github+json",
-            "--max-time",
-            "10",
             REPO_API_LATEST,
         ],
     )
@@ -117,6 +122,11 @@ pub fn download_and_install(url: &str) -> Result<bool> {
     if url.trim().is_empty() {
         anyhow::bail!("Esta versión no incluye un ejecutable directo.");
     }
+    let allowed = url.starts_with("https://github.com/PabloRS98/vigia/")
+        || url.starts_with("https://objects.githubusercontent.com/");
+    if !allowed {
+        anyhow::bail!("URL de actualización no permitida.");
+    }
 
     let cur = std::env::current_exe().context("No se pudo obtener la ruta actual")?;
     if cur
@@ -136,6 +146,13 @@ pub fn download_and_install(url: &str) -> Result<bool> {
         "curl.exe",
         &[
             "-fsSL",
+            "--proto",
+            "=https",
+            "--tlsv1.2",
+            "--connect-timeout",
+            "15",
+            "--max-time",
+            "180",
             "-H",
             "User-Agent: vigia-updater",
             "-o",
@@ -160,7 +177,10 @@ pub fn download_and_install(url: &str) -> Result<bool> {
         return Err(anyhow::anyhow!("Error instalando la nueva versión: {e}"));
     }
 
+    // Pass current PID so the new instance waits for our SingleInstance mutex to be released.
+    let pid = std::process::id().to_string();
     std::process::Command::new(&cur)
+        .args(["--wait-pid", &pid])
         .spawn()
         .context("Actualización instalada, pero no se pudo reiniciar Vigía")?;
     Ok(true)

@@ -66,6 +66,14 @@ pub fn run_powershell(script: &str) -> Result<String> {
         .wait_with_output()
         .context("Error esperando a PowerShell")?;
 
+    if !output.status.success() {
+        let err = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        if !err.is_empty() {
+            anyhow::bail!("PowerShell devolvió un error: {err}");
+        }
+        anyhow::bail!("PowerShell terminó con código {}", output.status);
+    }
+
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 

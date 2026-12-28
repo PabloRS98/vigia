@@ -28,6 +28,7 @@ pub fn wire(ui: &AppWindow, settings: &Settings) {
     st.set_restore_point_before_changes(settings.restore_point_before_changes);
     st.set_replace_taskmgr(settings.replace_taskmgr);
     st.set_start_with_windows(is_autostart_enabled());
+    st.set_background_tracking(settings.background_tracking);
     st.set_can_replace_taskmgr(is_installed_exe());
     st.set_version(env!("CARGO_PKG_VERSION").into());
     st.set_check_updates_on_start(settings.check_updates_on_start);
@@ -95,6 +96,25 @@ pub fn wire(ui: &AppWindow, settings: &Settings) {
                 }
                 Err(e) => crate::app::show_toast(&ui, "error", &e.to_string()),
             }
+        }
+    });
+
+    let weak = ui.as_weak();
+    st.on_toggle_background_tracking(move |val| {
+        let mut s = Settings::load();
+        s.background_tracking = val;
+        let _ = s.save();
+        if let Some(ui) = weak.upgrade() {
+            ui.global::<SettingsState>().set_background_tracking(val);
+            crate::app::show_toast(
+                &ui,
+                "info",
+                if val {
+                    "Seguimiento en segundo plano activado"
+                } else {
+                    "Seguimiento en segundo plano desactivado"
+                },
+            );
         }
     });
 
