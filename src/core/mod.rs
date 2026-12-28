@@ -1,4 +1,5 @@
 pub mod admin_task;
+pub mod backup;
 pub mod elevation;
 pub mod format;
 pub mod performance;
@@ -7,4 +8,5 @@ pub mod sampler;
 pub mod services;
 pub mod settings;
 pub mod startup;
+pub mod tweaks;
 pub mod winutil;

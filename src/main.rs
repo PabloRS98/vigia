@@ -85,6 +85,9 @@ fn main() {
                 match page.as_str() {
                     "startup" => app::startup::refresh(&ui),
                     "services" => app::services::refresh(&ui),
+                    "privacy" => app::tweaks::refresh_privacy(&ui),
+                    "optimize" => app::tweaks::refresh_optimize(&ui),
+                    "history" => app::tweaks::refresh_history(&ui),
                     _ => {}
                 }
             }
@@ -118,11 +121,15 @@ fn main() {
     app::performance::wire(&ui);
     app::startup::wire(&ui);
     app::services::wire(&ui);
+    app::tweaks::wire(&ui);
 
-    // Populate initial page if navigating directly to startup/services.
+    // Populate initial page if navigating directly.
     match ui.global::<Nav>().get_current_page().as_str() {
         "startup" => app::startup::refresh(&ui),
         "services" => app::services::refresh(&ui),
+        "privacy" => app::tweaks::refresh_privacy(&ui),
+        "optimize" => app::tweaks::refresh_optimize(&ui),
+        "history" => app::tweaks::refresh_history(&ui),
         _ => {}
     }
 

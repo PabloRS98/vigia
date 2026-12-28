@@ -1,0 +1,132 @@
+import { Button, ListView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Card } from "../components/card.slint";
+
+export struct BackupRow {
+    id: string,
+    created-at: string,
+    label: string,
+    changes-count: int,
+}
+
+export global HistoryState {
+    in-out property <[BackupRow]> rows: [];
+    callback refresh();
+    callback open-restore-ui();
+    callback undo-backup(string);
+}
+
+export component HistoryPage inherits VerticalLayout {
+    padding: 16px;
+    spacing: 12px;
+
+    HorizontalLayout {
+        height: 36px;
+        alignment: space-between;
+
+        Text {
+            text: @tr("Copias de seguridad locales de ajustes aplicados");
+            font-size: 13px;
+            color: Theme.text-muted;
+            vertical-alignment: center;
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            Button {
+                text: @tr("Abrir Restaurar sistema");
+                clicked => { HistoryState.open-restore-ui(); }
+            }
+            Button {
+                text: @tr("Actualizar");
+                clicked => { HistoryState.refresh(); }
+            }
+        }
+    }
+
+    if HistoryState.rows.length == 0 : VerticalLayout {
+        vertical-stretch: 1;
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            Card {
+                width: 420px;
+                pad: 28px;
+                HorizontalLayout {
+                    alignment: center;
+                    Text {
+                        text: Icons.history;
+                        font-family: Icons.font;
+                        font-size: 28px;
+                        color: Theme.accent;
+                    }
+                }
+                Text {
+                    text: @tr("Sin cambios registrados");
+                    font-size: 16px;
+                    font-weight: 600;
+                    color: Theme.text;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: @tr("Cuando apliques ajustes de privacidad u optimización, Vigía guardará aquí una copia para que puedas deshacerlos en un clic.");
+                    font-size: 12px;
+                    color: Theme.text-muted;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+
+    if HistoryState.rows.length > 0 : Rectangle {
+        vertical-stretch: 1;
+        background: Theme.surface;
+        border-radius: Theme.radius;
+        border-width: 1px;
+        border-color: Theme.border;
+        clip: true;
+
+        ListView {
+            for b in HistoryState.rows : Rectangle {
+                height: 56px;
+                Rectangle {
+                    y: parent.height - 1px;
+                    width: parent.width;
+                    height: 1px;
+                    background: Theme.border-subtle;
+                }
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 12px;
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        Text {
+                            text: b.label;
+                            font-size: 13px;
+                            font-weight: 600;
+                            color: Theme.text;
+                        }
+                        Text {
+                            text: b.created-at + " · " + b.changes-count + " " + @tr("ajustes");
+                            font-size: 12px;
+                            color: Theme.text-muted;
+                        }
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        Button {
+                            text: @tr("Deshacer");
+                            clicked => { HistoryState.undo-backup(b.id); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

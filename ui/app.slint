@@ -10,8 +10,11 @@ import { ProcessesPage, ProcessesState, ProcessRow } from "pages/processes.slint
 import { PerformancePage, PerfState, PerfMetricCard } from "pages/performance.slint";
 import { StartupPage, StartupState, StartupRow } from "pages/startup.slint";
 import { ServicesPage, ServicesState, ServiceRow } from "pages/services.slint";
+import { PrivacyPage, PrivacyState, TweakRow } from "pages/privacy.slint";
+import { OptimizePage, OptimizeState } from "pages/optimize.slint";
+import { HistoryPage, HistoryState, BackupRow } from "pages/history.slint";
 
-export { Theme, Icons, Toast, Confirm, ProcessesState, ProcessRow, PerfState, PerfMetricCard, StartupState, StartupRow, ServicesState, ServiceRow }
+export { Theme, Icons, Toast, Confirm, ProcessesState, ProcessRow, PerfState, PerfMetricCard, StartupState, StartupRow, ServicesState, ServiceRow, PrivacyState, TweakRow, OptimizeState, HistoryState, BackupRow }
 
 export global Nav {
     in-out property <string> current-page: "home";
@@ -195,26 +198,14 @@ export component AppWindow inherits Window {
                     description: @tr("Libera espacio eliminando temporales, cachés y archivos grandes.");
                     icon: Icons.cleaner;
                 }
-                if Nav.current-page == "privacy" : PlaceholderPage {
-                    title: @tr("Privacidad y telemetría");
-                    description: @tr("Desactiva telemetría, publicidad y funciones invasivas de Windows.");
-                    icon: Icons.privacy;
-                }
+                if Nav.current-page == "privacy" : PrivacyPage {}
                 if Nav.current-page == "apps" : PlaceholderPage {
                     title: @tr("Aplicaciones");
                     description: @tr("Desinstala programas Win32 y apps de Microsoft Store rápidamente.");
                     icon: Icons.apps;
                 }
-                if Nav.current-page == "optimize" : PlaceholderPage {
-                    title: @tr("Optimización");
-                    description: @tr("Ajustes de rendimiento, interfaz y planes de energía.");
-                    icon: Icons.optimize;
-                }
-                if Nav.current-page == "history" : PlaceholderPage {
-                    title: @tr("Historial de cambios");
-                    description: @tr("Revisa copias de seguridad y deshaz ajustes aplicados.");
-                    icon: Icons.history;
-                }
+                if Nav.current-page == "optimize" : OptimizePage {}
+                if Nav.current-page == "history" : HistoryPage {}
                 if Nav.current-page == "settings" : PlaceholderPage {
                     title: @tr("Ajustes");
                     description: @tr("Tema, frecuencia de actualización e integración con Windows.");

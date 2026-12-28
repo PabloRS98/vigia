@@ -1,0 +1,351 @@
+[
+  {
+    "id": "telemetry_policy",
+    "category": "privacy",
+    "group": "Telemetría y diagnóstico",
+    "title": "Reducir telemetría de Windows",
+    "description": "Establece AllowTelemetry=0 y oculta las notificaciones de comentarios de diagnóstico.",
+    "risk": "safe",
+    "recommended": true,
+    "requires": "none",
+    "ops": [
+      { "type": "reg", "hive": "HKLM", "path": "SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection", "name": "AllowTelemetry", "kind": "dword", "value": 0, "default": null },
+      { "type": "reg", "hive": "HKLM", "path": "SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection", "name": "DoNotShowFeedbackNotifications", "kind": "dword", "value": 1, "default": null }
+    ]
+  },
+  {
+    "id": "telemetry_services",
+    "category": "privacy",
+    "group": "Telemetría y diagnóstico",
+    "title": "Deshabilitar servicios de telemetría",
+    "description": "Deshabilita los servicios DiagTrack y dmwappushservice.",
+    "risk": "safe",
+    "recommended": true,
+    "requires": "none",
+    "ops": [
+      { "type": "service", "name": "DiagTrack", "start": "disabled", "default": "auto" },
+      { "type": "service", "name": "dmwappushservice", "start": "disabled", "default": "manual" }
+    ]
+  },
+  {
+    "id": "advertising_id",
+    "category": "privacy",
+    "group": "Publicidad y seguimiento",
+    "title": "Desactivar ID de publicidad",
+    "description": "Impide que las apps usen el identificador de publicidad para mostrar anuncios personalizados.",
+    "risk": "safe",
+    "recommended": true,
+    "requires": "none",
+    "ops": [
+      { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\AdvertisingInfo", "name": "Enabled", "kind": "dword", "value": 0, "default": 1 },
+      { "type": "reg", "hive": "HKLM", "path": "SOFTWARE\\Policies\\Microsoft\\Windows\\AdvertisingInfo", "name": "DisabledByGroupPolicy", "kind": "dword", "value": 1, "default": null }
+    ]
+  },
+  {
+    "id": "tailored_experiences",
+    "category": "privacy",
+    "group": "Publicidad y seguimiento",
+    "title": "Desactivar experiencias personalizadas",
+    "description": "Evita que Microsoft use tus datos de diagnóstico para personalizar consejos y anuncios.",
+    "risk": "safe",
+    "recommended": true,
+    "requires": "none",
+    "ops": [
+      { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Privacy", "name": "TailoredExperiencesWithDiagnosticDataEnabled", "kind": "dword", "value": 0, "default": 1 }
+    ]
+  },
+  {
+    "id": "start_track_progs",
+    "category": "privacy",
+    "group": "Publicidad y seguimiento",
+    "title": "No registrar apps abiertas en Inicio",
+    "description": "Desactiva el seguimiento de programas iniciados para mejorar Inicio y los resultados de búsqueda.",
+    "risk": "safe",
+    "recommended": true,
+    "requires": "none",
+    "ops": [
+      { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "name": "Start_TrackProgs", "kind": "dword", "value": 0, "default": 1 }
+    ]
+  },
+  {
+    "id": "content_suggestions",
+    "category": "privacy",
+    "group": "Publicidad y seguimiento",
+    "title": "Desactivar sugerencias y apps silenciosas",
+    "description": "Bloquea sugerencias en Configuración, pantalla de bloqueo e instalación silenciosa de apps promocionadas.",
+    "risk": "safe",
+    "recommended": true,
+    "requires": "none",
+    "ops": [
+      { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "name": "SystemPaneSuggestionsEnabled", "kind": "dword", "value": 0, "default": 1 },
+      { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "name": "SilentInstalledAppsEnabled", "kind": "dword", "value": 0, "default": 1 },
+      { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "name": "SoftLandingEnabled", "kind": "dword", "value": 0, "default": 1 },
+      { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "name": "RotatingLockScreenOverlayEnabled", "kind": "dword", "value": 0, "default": 1 },
+      { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "name": "SubscribedContent-338393Enabled", "kind": "dword", "value": 0, "default": 1 },
+      { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "name": "SubscribedContent-353694Enabled", "kind": "dword", "value": 0, "default": 1 },
+      { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "name": "SubscribedContent-353696Enabled", "kind": "dword", "value": 0, "default": 1 }
+    ]
+  },
+  {
+    "id": "bing_search",
+    "category": "privacy",
+    "group": "Búsqueda y asistentes IA",
+    "title": "Desactivar búsqueda web de Bing en Inicio",
+    "description": "Evita que el menú Inicio envíe tus búsquedas locales a Bing.",
+    "risk": "safe",
+    "recommended": true,
+    "requires": "restart_explorer",
+    "ops": [
+      { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Policies\\Microsoft\\Windows\\Explorer", "name": "DisableSearchBoxSuggestions", "kind": "dword", "value": 1, "default": null },
+      { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Search", "name": "BingSearchEnabled", "kind": "dword", "value": 0, "default": 1 }
+    ]
+  },
+  {
+    "id": "copilot_off",
+    "category": "privacy",
+    "group": "Búsqueda y asistentes IA",
+    "title": "Desactivar Windows Copilot",
+    "description": "Deshabilita Copilot y oculta su botón en la barra de tareas.",
+    "risk": "safe",
+    "recommended": true,
+    "requires": "restart_explorer",
+    "ops": [
+      { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsCopilot", "name": "TurnOffWindowsCopilot", "kind": "dword", "value": 1, "default": null },
+      { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "name": "ShowCopilotButton", "kind": "dword", "value": 0, "default": 1 }
+    ]
+  },
+  {
+    "id": "recall_off",
+    "category": "privacy",
+    "group": "Búsqueda y asistentes IA",
+    "title": "Desactivar Windows Recall",
+    "description": "Impide el análisis de capturas de pantalla por IA en segundo plano.",
+    "risk": "safe",
+    "recommended": true,
+    "requires": "reboot",
+    "ops": [
+      { "type": "reg", "hive": "HKLM", "path": "SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI", "name": "DisableAIDataAnalysis", "kind": "dword", "value": 1, "default": null },
+      { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI", "name": "DisableAIDataAnalysis", "kind": "dword", "value": 1, "default": null }
+    ]
+  },
+  {
+    "id": "activity_history",
+    "category": "privacy",
+    "group": "Telemetría y diagnóstico",
+    "title": "Desactivar historial de actividad",
+    "description": "Impide publicar y subir el historial de actividad de Windows.",
+    "risk": "safe",
+    "recommended": true,
+    "requires": "none",
+    "ops": [
+      { "type": "reg", "hive": "HKLM", "path": "SOFTWARE\\Policies\\Microsoft\\Windows\\System", "name": "PublishUserActivities", "kind": "dword", "value": 0, "default": null },
+      { "type": "reg", "hive": "HKLM", "path": "SOFTWARE\\Policies\\Microsoft\\Windows\\System", "name": "UploadUserActivities", "kind": "dword", "value": 0, "default": null },
+      { "type": "reg", "hive": "HKLM", "path": "SOFTWARE\\Policies\\Microsoft\\Windows\\System", "name": "EnableActivityFeed", "kind": "dword", "value": 0, "default": null }
+    ]
+  },
+  {
+    "id": "feedback_frequency",
+    "category": "privacy",
+    "group": "Telemetría y diagnóstico",
+    "title": "Silenciar solicitudes de comentarios",
+    "description": "Establece la frecuencia de comentarios de Windows en Nunca.",
+    "risk": "safe",
+    "recommended": true,
+    "requires": "none",
+    "ops": [
+      { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Microsoft\\Siuf\\Rules", "name": "NumberOfSIUFInPeriod", "kind": "dword", "value": 0, "default": null }
+    ]
+  },
+  {
+    "id": "location_off",
+    "category": "privacy",
+    "group": "Permisos",
+    "title": "Desactivar acceso a ubicación",
+    "description": "Deniega el acceso global a la ubicación para las aplicaciones de Windows.",
+    "risk": "moderate",
+    "recommended": false,
+    "requires": "none",
+    "ops": [
+      { "type": "reg", "hive": "HKLM", "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\location", "name": "Value", "kind": "string", "value": "Deny", "default": "Allow" }
+    ]
+  },
+  {
+    "id": "error_reporting",
+    "category": "privacy",
+    "group": "Telemetría y diagnóstico",
+    "title": "Desactivar Informe de errores de Windows",
+    "description": "Evita el envío automático de volcados y reportes de fallos a Microsoft.",
+    "risk": "moderate",
+    "recommended": false,
+    "requires": "none",
+    "ops": [
+      { "type": "reg", "hive": "HKLM", "path": "SOFTWARE\\Microsoft\\Windows\\Windows Error Reporting", "name": "Disabled", "kind": "dword", "value": 1, "default": null }
+    ]
+  },
+  {
+    "id": "telemetry_tasks",
+    "category": "privacy",
+    "group": "Tareas programadas",
+    "title": "Deshabilitar tareas de telemetría",
+    "description": "Desactiva tareas como Compatibility Appraiser, Consolidator, UsbCeip y DmClient.",
+    "risk": "safe",
+    "recommended": true,
+    "requires": "none",
+    "ops": [
+      { "type": "task", "path": "\\Microsoft\\Windows\\Application Experience\\Microsoft Compatibility Appraiser", "enabled": false },
+      { "type": "task", "path": "\\Microsoft\\Windows\\Application Experience\\ProgramDataUpdater", "enabled": false },
+      { "type": "task", "path": "\\Microsoft\\Windows\\Customer Experience Improvement Program\\Consolidator", "enabled": false },
+      { "type": "task", "path": "\\Microsoft\\Windows\\Customer Experience Improvement Program\\UsbCeip", "enabled": false },
+      { "type": "task", "path": "\\Microsoft\\Windows\\Autochk\\Proxy", "enabled": false },
+      { "type": "task", "path": "\\Microsoft\\Windows\\DiskDiagnostic\\Microsoft-Windows-DiskDiagnosticDataCollector", "enabled": false },
+      { "type": "task", "path": "\\Microsoft\\Windows\\Feedback\\Siuf\\DmClient", "enabled": false },
+      { "type": "task", "path": "\\Microsoft\\Windows\\Feedback\\Siuf\\DmClientOnScenarioDownload", "enabled": false }
+    ]
+  },
+  {
+    "id": "widgets_policy",
+    "category": "privacy",
+    "group": "Búsqueda y asistentes IA",
+    "title": "Desactivar Widgets y Noticias",
+    "description": "Deshabilita el panel de Widgets y noticias de la barra de tareas.",
+    "risk": "safe",
+    "recommended": true,
+    "requires": "restart_explorer",
+    "ops": [
+      { "type": "reg", "hive": "HKLM", "path": "SOFTWARE\\Policies\\Microsoft\\Dsh", "name": "AllowNewsAndInterests", "kind": "dword", "value": 0, "default": null }
+    ]
+  },
+  {
+    "id": "game_mode",
+    "category": "performance",
+    "group": "Juegos y gráficos",
+    "title": "Activar Modo de juego",
+    "description": "Prioriza los recursos del sistema para el juego en primer plano.",
+    "risk": "safe",
+    "recommended": true,
+    "requires": "none",
+    "ops": [
+      { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Microsoft\\GameBar", "name": "AutoGameModeEnabled", "kind": "dword", "value": 1, "default": 1 }
+    ]
+  },
+  {
+    "id": "game_dvr_off",
+    "category": "performance",
+    "group": "Juegos y gráficos",
+    "title": "Desactivar grabación Game DVR",
+    "description": "Detiene la captura en segundo plano de Xbox Game Bar para reducir latencia.",
+    "risk": "safe",
+    "recommended": true,
+    "requires": "none",
+    "ops": [
+      { "type": "reg", "hive": "HKCU", "path": "System\\GameConfigStore", "name": "GameDVR_Enabled", "kind": "dword", "value": 0, "default": 1 },
+      { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\GameDVR", "name": "AppCaptureEnabled", "kind": "dword", "value": 0, "default": 1 }
+    ]
+  },
+  {
+    "id": "hags_on",
+    "category": "performance",
+    "group": "Juegos y gráficos",
+    "title": "Activar programación de GPU por hardware (HAGS)",
+    "description": "Reduce la carga de CPU en juegos modernos. Requiere reiniciar el equipo.",
+    "risk": "moderate",
+    "recommended": false,
+    "requires": "reboot",
+    "ops": [
+      { "type": "reg", "hive": "HKLM", "path": "SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers", "name": "HwSchMode", "kind": "dword", "value": 2, "default": 1 }
+    ]
+  },
+  {
+    "id": "background_apps_off",
+    "category": "performance",
+    "group": "Sistema",
+    "title": "Limitar apps en segundo plano",
+    "description": "Impide que las apps de la Store se ejecuten innecesariamente en segundo plano.",
+    "risk": "moderate",
+    "recommended": false,
+    "requires": "none",
+    "ops": [
+      { "type": "reg", "hive": "HKLM", "path": "SOFTWARE\\Policies\\Microsoft\\Windows\\AppPrivacy", "name": "LetAppsRunInBackground", "kind": "dword", "value": 2, "default": null }
+    ]
+  },
+  {
+    "id": "menu_show_delay",
+    "category": "performance",
+    "group": "Sistema",
+    "title": "Acelerar apertura de menús",
+    "description": "Reduce el retardo de apertura de los menús clásicos de 400 ms a 100 ms.",
+    "risk": "safe",
+    "recommended": true,
+    "requires": "logoff",
+    "ops": [
+      { "type": "reg", "hive": "HKCU", "path": "Control Panel\\Desktop", "name": "MenuShowDelay", "kind": "string", "value": "100", "default": "400" }
+    ]
+  },
+  {
+    "id": "mouse_accel_off",
+    "category": "performance",
+    "group": "Sistema",
+    "title": "Desactivar aceleración del ratón",
+    "description": "Desactiva 'Mejorar la precisión del puntero' para un movimiento 1:1.",
+    "risk": "safe",
+    "recommended": false,
+    "requires": "logoff",
+    "ops": [
+      { "type": "reg", "hive": "HKCU", "path": "Control Panel\\Mouse", "name": "MouseSpeed", "kind": "string", "value": "0", "default": "1" },
+      { "type": "reg", "hive": "HKCU", "path": "Control Panel\\Mouse", "name": "MouseThreshold1", "kind": "string", "value": "0", "default": "6" },
+      { "type": "reg", "hive": "HKCU", "path": "Control Panel\\Mouse", "name": "MouseThreshold2", "kind": "string", "value": "0", "default": "10" }
+    ]
+  },
+  {
+    "id": "classic_context_menu",
+    "category": "interface",
+    "group": "Interfaz de Windows 11",
+    "title": "Menú contextual clásico",
+    "description": "Restaura el menú completo de clic derecho sin tener que pulsar 'Mostrar más opciones'.",
+    "risk": "safe",
+    "recommended": false,
+    "requires": "restart_explorer",
+    "ops": [
+      { "type": "reg_key", "hive": "HKCU", "path": "SOFTWARE\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\\InprocServer32", "default_value": "" }
+    ]
+  },
+  {
+    "id": "show_file_extensions",
+    "category": "interface",
+    "group": "Interfaz de Windows 11",
+    "title": "Mostrar extensiones de archivo",
+    "description": "Muestra .exe, .txt, .pdf, etc. en el Explorador de archivos.",
+    "risk": "safe",
+    "recommended": true,
+    "requires": "restart_explorer",
+    "ops": [
+      { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "name": "HideFileExt", "kind": "dword", "value": 0, "default": 1 }
+    ]
+  },
+  {
+    "id": "taskbar_left",
+    "category": "interface",
+    "group": "Interfaz de Windows 11",
+    "title": "Alinear barra de tareas a la izquierda",
+    "description": "Coloca los iconos de la barra de tareas y el botón Inicio a la izquierda.",
+    "risk": "safe",
+    "recommended": false,
+    "requires": "none",
+    "ops": [
+      { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "name": "TaskbarAl", "kind": "dword", "value": 0, "default": 1 }
+    ]
+  },
+  {
+    "id": "hide_task_view",
+    "category": "interface",
+    "group": "Interfaz de Windows 11",
+    "title": "Ocultar botón Vista de tareas",
+    "description": "Oculta el icono de Vista de tareas de la barra de tareas.",
+    "risk": "safe",
+    "recommended": false,
+    "requires": "none",
+    "ops": [
+      { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "name": "ShowTaskViewButton", "kind": "dword", "value": 0, "default": 1 }
+    ]
+  }
+]
