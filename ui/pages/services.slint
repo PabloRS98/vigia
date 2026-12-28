@@ -1,0 +1,134 @@
+import { Button, CheckBox, ListView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Badge } from "../components/badge.slint";
+
+export struct ServiceRow {
+    name: string,
+    display-name: string,
+    state: string,
+    start-type: string,
+    is-running: bool,
+}
+
+export global ServicesState {
+    in-out property <[ServiceRow]> rows: [];
+    in-out property <int> count: 0;
+    in-out property <bool> hide-windows: false;
+    callback refresh();
+    callback toggle-hide-windows(bool);
+}
+
+export component ServicesPage inherits VerticalLayout {
+    padding: 16px;
+    spacing: 12px;
+
+    HorizontalLayout {
+        height: 32px;
+        alignment: space-between;
+
+        HorizontalLayout {
+            spacing: 14px;
+            Text {
+                text: ServicesState.count + " " + @tr("servicios");
+                font-size: 13px;
+                color: Theme.text-muted;
+                vertical-alignment: center;
+            }
+            CheckBox {
+                text: @tr("Ocultar servicios de Windows");
+                checked: ServicesState.hide-windows;
+                toggled => { ServicesState.toggle-hide-windows(self.checked); }
+            }
+        }
+
+        Button {
+            text: @tr("Actualizar");
+            clicked => { ServicesState.refresh(); }
+        }
+    }
+
+    Rectangle {
+        vertical-stretch: 1;
+        background: Theme.surface;
+        border-radius: Theme.radius;
+        border-width: 1px;
+        border-color: Theme.border;
+        clip: true;
+
+        VerticalLayout {
+            spacing: 0px;
+
+            Rectangle {
+                height: 34px;
+                background: Theme.surface-alt;
+                Rectangle {
+                    y: parent.height - 1px;
+                    width: parent.width;
+                    height: 1px;
+                    background: Theme.border;
+                }
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    Text { horizontal-stretch: 2; min-width: 240px; text: @tr("Nombre para mostrar"); font-size: 12px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
+                    Text { horizontal-stretch: 1; min-width: 160px; text: @tr("Servicio"); font-size: 12px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
+                    Text { width: 120px; text: @tr("Inicio"); font-size: 12px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
+                    Text { width: 120px; text: @tr("Estado"); font-size: 12px; font-weight: 600; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                }
+            }
+
+            ListView {
+                vertical-stretch: 1;
+                for svc in ServicesState.rows : Rectangle {
+                    height: 36px;
+                    Rectangle {
+                        y: parent.height - 1px;
+                        width: parent.width;
+                        height: 1px;
+                        background: Theme.border-subtle;
+                    }
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 8px;
+
+                        Text {
+                            horizontal-stretch: 2;
+                            min-width: 240px;
+                            text: svc.display-name;
+                            font-size: 13px;
+                            color: Theme.text;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            min-width: 160px;
+                            text: svc.name;
+                            font-size: 12px;
+                            color: Theme.text-muted;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        Text {
+                            width: 120px;
+                            text: svc.start-type;
+                            font-size: 12px;
+                            color: Theme.text-muted;
+                            vertical-alignment: center;
+                        }
+                        VerticalLayout {
+                            width: 120px;
+                            alignment: center;
+                            Badge {
+                                text: svc.state;
+                                bg: svc.is-running ? Theme.success-soft : Theme.surface-alt;
+                                fg: svc.is-running ? Theme.success : Theme.text-muted;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

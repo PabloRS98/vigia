@@ -82,6 +82,11 @@ fn main() {
         nav.on_navigate(move |page| {
             if let Some(ui) = weak.upgrade() {
                 set_nav_page(&ui.global::<Nav>(), page.as_str());
+                match page.as_str() {
+                    "startup" => app::startup::refresh(&ui),
+                    "services" => app::services::refresh(&ui),
+                    _ => {}
+                }
             }
         });
     }
@@ -111,6 +116,15 @@ fn main() {
     // Wire page handlers.
     app::processes::wire(&ui);
     app::performance::wire(&ui);
+    app::startup::wire(&ui);
+    app::services::wire(&ui);
+
+    // Populate initial page if navigating directly to startup/services.
+    match ui.global::<Nav>().get_current_page().as_str() {
+        "startup" => app::startup::refresh(&ui),
+        "services" => app::services::refresh(&ui),
+        _ => {}
+    }
 
     // Start background system sampler and refresh visible pages on a timer.
     let sampler = std::rc::Rc::new(SharedSampler::start(settings.refresh_ms));

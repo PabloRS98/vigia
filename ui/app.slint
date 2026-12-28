@@ -8,8 +8,10 @@ import { Toast, ToastBar } from "components/toast.slint";
 import { Confirm, ConfirmDialog } from "components/confirm-dialog.slint";
 import { ProcessesPage, ProcessesState, ProcessRow } from "pages/processes.slint";
 import { PerformancePage, PerfState, PerfMetricCard } from "pages/performance.slint";
+import { StartupPage, StartupState, StartupRow } from "pages/startup.slint";
+import { ServicesPage, ServicesState, ServiceRow } from "pages/services.slint";
 
-export { Theme, Icons, Toast, Confirm, ProcessesState, ProcessRow, PerfState, PerfMetricCard }
+export { Theme, Icons, Toast, Confirm, ProcessesState, ProcessRow, PerfState, PerfMetricCard, StartupState, StartupRow, ServicesState, ServiceRow }
 
 export global Nav {
     in-out property <string> current-page: "home";
@@ -186,16 +188,8 @@ export component AppWindow inherits Window {
                 }
                 if Nav.current-page == "processes" : ProcessesPage {}
                 if Nav.current-page == "performance" : PerformancePage {}
-                if Nav.current-page == "startup" : PlaceholderPage {
-                    title: @tr("Arranque");
-                    description: @tr("Gestiona los programas que se inician con Windows.");
-                    icon: Icons.startup;
-                }
-                if Nav.current-page == "services" : PlaceholderPage {
-                    title: @tr("Servicios");
-                    description: @tr("Inicia, detén y configura los servicios de Windows.");
-                    icon: Icons.services;
-                }
+                if Nav.current-page == "startup" : StartupPage {}
+                if Nav.current-page == "services" : ServicesPage {}
                 if Nav.current-page == "cleaner" : PlaceholderPage {
                     title: @tr("Limpieza");
                     description: @tr("Libera espacio eliminando temporales, cachés y archivos grandes.");

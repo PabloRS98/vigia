@@ -4,5 +4,7 @@ pub mod format;
 pub mod performance;
 pub mod processes;
 pub mod sampler;
+pub mod services;
 pub mod settings;
+pub mod startup;
 pub mod winutil;

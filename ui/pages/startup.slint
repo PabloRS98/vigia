@@ -1,0 +1,146 @@
+import { Button, ListView, Switch } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Badge } from "../components/badge.slint";
+
+export struct StartupRow {
+    index: int,
+    name: string,
+    command: string,
+    source: string,
+    enabled: bool,
+    needs-admin: bool,
+}
+
+export global StartupState {
+    in-out property <[StartupRow]> rows: [];
+    in-out property <int> count: 0;
+    in-out property <int> enabled-count: 0;
+    callback refresh();
+    callback toggle-item(int, bool);
+}
+
+export component StartupPage inherits VerticalLayout {
+    padding: 16px;
+    spacing: 12px;
+
+    HorizontalLayout {
+        height: 32px;
+        alignment: space-between;
+
+        Text {
+            text: StartupState.enabled-count + " " + @tr("habilitados de") + " " + StartupState.count;
+            font-size: 13px;
+            color: Theme.text-muted;
+            vertical-alignment: center;
+        }
+
+        Button {
+            text: @tr("Actualizar");
+            clicked => { StartupState.refresh(); }
+        }
+    }
+
+    Rectangle {
+        vertical-stretch: 1;
+        background: Theme.surface;
+        border-radius: Theme.radius;
+        border-width: 1px;
+        border-color: Theme.border;
+        clip: true;
+
+        VerticalLayout {
+            spacing: 0px;
+
+            Rectangle {
+                height: 34px;
+                background: Theme.surface-alt;
+                Rectangle {
+                    y: parent.height - 1px;
+                    width: parent.width;
+                    height: 1px;
+                    background: Theme.border;
+                }
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    Text { horizontal-stretch: 1; min-width: 180px; text: @tr("Nombre"); font-size: 12px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
+                    Text { width: 170px; text: @tr("Origen"); font-size: 12px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
+                    Text { horizontal-stretch: 2; min-width: 220px; text: @tr("Comando / Ruta"); font-size: 12px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
+                    Text { width: 90px; text: @tr("Estado"); font-size: 12px; font-weight: 600; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                }
+            }
+
+            ListView {
+                vertical-stretch: 1;
+                for item in StartupState.rows : Rectangle {
+                    height: 44px;
+                    Rectangle {
+                        y: parent.height - 1px;
+                        width: parent.width;
+                        height: 1px;
+                        background: Theme.border-subtle;
+                    }
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 8px;
+
+                        HorizontalLayout {
+                            horizontal-stretch: 1;
+                            min-width: 180px;
+                            spacing: 6px;
+                            Text {
+                                text: item.name;
+                                font-size: 13px;
+                                font-weight: 500;
+                                color: Theme.text;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+                            if item.needs-admin : VerticalLayout {
+                                alignment: center;
+                                Badge {
+                                    text: @tr("Admin");
+                                    bg: Theme.warning-soft;
+                                    fg: Theme.warning;
+                                }
+                            }
+                        }
+
+                        Text {
+                            width: 170px;
+                            text: item.source;
+                            font-size: 12px;
+                            color: Theme.text-muted;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+
+                        Text {
+                            horizontal-stretch: 2;
+                            min-width: 220px;
+                            text: item.command;
+                            font-size: 11px;
+                            color: Theme.text-subtle;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+
+                        VerticalLayout {
+                            width: 90px;
+                            alignment: center;
+                            HorizontalLayout {
+                                alignment: center;
+                                Switch {
+                                    checked: item.enabled;
+                                    toggled => { StartupState.toggle-item(item.index, self.checked); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

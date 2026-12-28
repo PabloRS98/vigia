@@ -2,6 +2,8 @@
 
 pub mod performance;
 pub mod processes;
+pub mod services;
+pub mod startup;
 
 use crate::{AppWindow, Toast};
 use slint::ComponentHandle;
