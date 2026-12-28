@@ -1,13 +1,22 @@
-﻿﻿$ErrorActionPreference = "Stop"
+﻿$ErrorActionPreference = "Stop"
 
-Write-Host "Compilando Vigía en modo release..." -ForegroundColor Cyan
-cargo build --release
-if ($LASTEXITCODE -ne 0) { throw "Error al compilar Vigía." }
+$exeLocal = Join-Path $PSScriptRoot "..\vigia.exe"
+$exeTarget = Join-Path $PSScriptRoot "..\target\release\vigia.exe"
+
+if (Test-Path $exeLocal) {
+    $exeSrc = (Resolve-Path $exeLocal).Path
+} elseif (Test-Path $exeTarget) {
+    $exeSrc = (Resolve-Path $exeTarget).Path
+} else {
+    Write-Host "Compilando Vigía en modo release..." -ForegroundColor Cyan
+    cargo build --release
+    if ($LASTEXITCODE -ne 0) { throw "Error al compilar Vigía." }
+    $exeSrc = (Resolve-Path $exeTarget).Path
+}
 
 $installDir = Join-Path $env:LOCALAPPDATA "Programs\Vigia"
 New-Item -ItemType Directory -Force -Path $installDir | Out-Null
 
-$exeSrc = Join-Path $PSScriptRoot "..\target\release\vigia.exe"
 $exeDst = Join-Path $installDir "vigia.exe"
 Copy-Item -Path $exeSrc -Destination $exeDst -Force
 

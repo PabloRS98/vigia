@@ -4,6 +4,31 @@
 
 Inspirado en la filosofía de [Argus](https://github.com/Ray-lea/Argus), pero desarrollado desde cero bajo licencia **MIT**.
 
+## Descargas
+
+[![Última versión](https://img.shields.io/github/v/release/PabloRS98/vigia?label=Release&style=flat-square)](https://github.com/PabloRS98/vigia/releases/latest)
+[![Licencia MIT](https://img.shields.io/badge/Licencia-MIT-blue?style=flat-square)](LICENSE)
+
+| Descarga | Descripción |
+| --- | --- |
+| [**vigia-0.1.0-windows-x64-portable.zip**](https://github.com/PabloRS98/vigia/releases/latest/download/vigia-0.1.0-windows-x64-portable.zip) | Paquete completo con `vigia.exe` y scripts de instalación/desinstalación (`scripts/install.ps1`). |
+| [**vigia-0.1.0-windows-x64.exe**](https://github.com/PabloRS98/vigia/releases/latest/download/vigia-0.1.0-windows-x64.exe) | Ejecutable directo portátil para Windows 10/11 (x64), sin instalación. |
+| [**Todas las versiones**](https://github.com/PabloRS98/vigia/releases) | Historial completo de releases y notas de versión. |
+
+> **Nota de SmartScreen:** al ser un ejecutable nuevo sin certificado de firma comercial, Windows Defender SmartScreen puede mostrar un aviso la primera vez (*Más información → Ejecutar de todas formas*).
+
+## Capturas
+
+![Inicio](docs/screenshots/home.png)
+
+| Rendimiento | Privacidad |
+| --- | --- |
+| ![Rendimiento](docs/screenshots/performance.png) | ![Privacidad](docs/screenshots/privacy.png) |
+
+| Limpieza | Ajustes |
+| --- | --- |
+| ![Limpieza](docs/screenshots/cleaner.png) | ![Ajustes](docs/screenshots/settings.png) |
+
 ## Funciones principales
 
 - **Inicio**: resumen en vivo de CPU, memoria y disco principal con mini-gráficos, espacio recuperable estimado, puntuación de privacidad, programas de arranque y botón **Optimizar ahora** con un clic.
@@ -24,7 +49,17 @@ Inspirado en la filosofía de [Argus](https://github.com/Ray-lea/Argus), pero de
 - **Aplicaciones (desinstalador)**: programas Win32 (detección automática de modo silencioso para MSI, Inno Setup y NSIS) y apps de Microsoft Store (con clasificación de *bloatware* recomendado y lista de paquetes protegidos que nunca se ofrecen).
 - **Ajustes**: tema (Sistema / Oscuro / Claro), frecuencia de actualización, punto de restauración automático, inicio con Windows y reemplazo opcional de `taskmgr.exe` (solo cuando Vigía está instalado).
 
-## Compilación
+## Instalación en Windows
+
+Desde el paquete descargado (`vigia-0.1.0-windows-x64-portable.zip`) o desde el repositorio clonado:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\install.ps1
+```
+
+Esto instala `vigia.exe` en `%LOCALAPPDATA%\Programs\Vigia\` (compilando en `release` solo si no hay un `vigia.exe` ya incluido), crea el acceso directo en el menú Inicio y registra Vigía en *Configuración → Aplicaciones* (con su propio desinstalador `uninstall.ps1`).
+
+## Compilación desde código fuente
 
 Requisitos:
 - Rust stable (`stable-x86_64-pc-windows-msvc`)
@@ -40,21 +75,6 @@ cargo test
 # Compilar versión optimizada
 cargo build --release
 ```
-
-### Capturas automáticas de UI
-
-```powershell
-cargo build --features snapshot
-target\debug\vigia.exe --snapshot target\shots\home.png --page home --theme dark
-```
-
-## Instalación en Windows
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\install.ps1
-```
-
-Esto compila en modo `release`, copia `vigia.exe` a `%LOCALAPPDATA%\Programs\Vigia\`, crea el acceso directo en el menú Inicio y registra Vigía en *Configuración → Aplicaciones* (con su propio desinstalador `uninstall.ps1`).
 
 ## Seguridad
 
