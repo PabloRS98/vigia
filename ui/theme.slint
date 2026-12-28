@@ -6,14 +6,14 @@ export global Theme {
                                : scheme-override == 2 ? false
                                : Palette.color-scheme == ColorScheme.dark;
 
-    out property <color> bg: Palette.background;
+    out property <color> bg: is-dark ? #1b1d22 : #f5f7fa;
     out property <color> surface: is-dark ? #20232a : #ffffff;
-    out property <color> surface-alt: is-dark ? #272b34 : #f4f6f9;
-    out property <color> sidebar-bg: is-dark ? #171a20 : #f0f2f6;
-    out property <color> border: is-dark ? #323742 : #e2e6ee;
-    out property <color> border-subtle: is-dark ? #292d36 : #ebeff5;
+    out property <color> surface-alt: is-dark ? #272b34 : #f0f2f6;
+    out property <color> sidebar-bg: is-dark ? #171a20 : #eaedf2;
+    out property <color> border: is-dark ? #323742 : #dce1ea;
+    out property <color> border-subtle: is-dark ? #292d36 : #e6eaf0;
 
-    out property <color> text: Palette.foreground;
+    out property <color> text: is-dark ? #eef1f6 : #1a1d24;
     out property <color> text-muted: is-dark ? #9aa3b2 : #5c6575;
     out property <color> text-subtle: is-dark ? #6f7887 : #8891a1;
 

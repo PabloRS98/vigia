@@ -1,8 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod app;
 mod core;
 
 use core::elevation;
+use core::sampler::SharedSampler;
 use core::settings::{Settings, ThemeMode};
 use slint::ComponentHandle;
 use std::path::PathBuf;
@@ -36,6 +38,15 @@ fn main() {
         .position(|a| a == "--page")
         .and_then(|pos| args.get(pos + 1))
         .cloned();
+    let theme_override = args
+        .iter()
+        .position(|a| a == "--theme")
+        .and_then(|pos| args.get(pos + 1))
+        .and_then(|t| match t.as_str() {
+            "dark" => Some(ThemeMode::Dark),
+            "light" => Some(ThemeMode::Light),
+            _ => None,
+        });
 
     // Single-instance check (skip when taking automated snapshots).
     if snapshot_path.is_none() && !acquire_single_instance() {
@@ -47,7 +58,8 @@ fn main() {
     let ui = AppWindow::new().expect("No se pudo crear la ventana principal");
 
     // Apply initial theme preference.
-    apply_theme(&ui, &settings.theme);
+    let active_theme = theme_override.unwrap_or_else(|| settings.theme.clone());
+    apply_theme(&ui, &active_theme);
 
     // Populate admin info.
     {
@@ -96,6 +108,27 @@ fn main() {
         });
     }
 
+    // Wire page handlers.
+    app::processes::wire(&ui);
+    app::performance::wire(&ui);
+
+    // Start background system sampler and refresh visible pages on a timer.
+    let sampler = std::rc::Rc::new(SharedSampler::start(settings.refresh_ms));
+    let timer = slint::Timer::default();
+    let weak = ui.as_weak();
+    let sampler_tick = std::rc::Rc::clone(&sampler);
+    timer.start(
+        slint::TimerMode::Repeated,
+        std::time::Duration::from_millis(settings.refresh_ms.clamp(250, 5000)),
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                let snap = sampler_tick.snapshot();
+                app::processes::update(&ui, &snap);
+                app::performance::update(&ui, &snap);
+            }
+        },
+    );
+
     // Enable dark title bar on Windows 11 when using dark theme.
     let weak = ui.as_weak();
     slint::Timer::single_shot(std::time::Duration::from_millis(80), move || {
@@ -106,26 +139,50 @@ fn main() {
     });
 
     #[cfg(feature = "snapshot")]
-    if let Some(out_path) = snapshot_path {
+    let _snap_timer = if let Some(out_path) = snapshot_path {
         let weak = ui.as_weak();
-        slint::Timer::single_shot(std::time::Duration::from_millis(1200), move || {
-            if let Some(ui) = weak.upgrade() {
-                if let Ok(img) = ui.window().take_snapshot() {
-                    let _ = std::fs::create_dir_all(
-                        out_path.parent().unwrap_or_else(|| std::path::Path::new(".")),
-                    );
-                    if let Some(buf) = image::RgbaImage::from_raw(
-                        img.width(),
-                        img.height(),
-                        img.as_bytes().to_vec(),
-                    ) {
-                        let _ = buf.save(&out_path);
-                    }
+        let sampler_snap = std::rc::Rc::clone(&sampler);
+        let started = std::time::Instant::now();
+        let ready_at = std::rc::Rc::new(std::cell::Cell::new(None::<std::time::Instant>));
+        let poll_timer = slint::Timer::default();
+        poll_timer.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_millis(200),
+            move || {
+                let snap = sampler_snap.snapshot();
+                let elapsed = started.elapsed();
+                if ready_at.get().is_none() && (!snap.processes.is_empty() || elapsed.as_secs() >= 8) {
+                    ready_at.set(Some(std::time::Instant::now()));
                 }
-            }
-            let _ = slint::quit_event_loop();
-        });
-    }
+                let should_capture = match ready_at.get() {
+                    Some(t) => t.elapsed().as_millis() >= 1200,
+                    None => elapsed.as_secs() >= 9,
+                };
+                if should_capture {
+                    if let Some(ui) = weak.upgrade() {
+                        app::processes::update(&ui, &snap);
+                        app::performance::update(&ui, &snap);
+                        if let Ok(img) = ui.window().take_snapshot() {
+                            let _ = std::fs::create_dir_all(
+                                out_path.parent().unwrap_or_else(|| std::path::Path::new(".")),
+                            );
+                            if let Some(buf) = image::RgbaImage::from_raw(
+                                img.width(),
+                                img.height(),
+                                img.as_bytes().to_vec(),
+                            ) {
+                                let _ = buf.save(&out_path);
+                            }
+                        }
+                    }
+                    let _ = slint::quit_event_loop();
+                }
+            },
+        );
+        Some(poll_timer)
+    } else {
+        None
+    };
 
     ui.run().expect("Error en el bucle de eventos");
 }

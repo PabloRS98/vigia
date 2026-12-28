@@ -1,0 +1,341 @@
+import { Button, CheckBox, ListView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Card } from "../components/card.slint";
+
+export struct ProcessRow {
+    is-header: bool,
+    pid: int,
+    name: string,
+    cpu-text: string,
+    cpu-value: float,
+    mem-text: string,
+    disk-text: string,
+    status: string,
+    exe-path: string,
+}
+
+export global ProcessesState {
+    in-out property <[ProcessRow]> rows: [];
+    in-out property <int> selected-pid: 0;
+    in-out property <string> selected-name: "";
+    in-out property <string> selected-path: "";
+    in-out property <bool> group-by-type: true;
+    in-out property <string> sort-col: "cpu"; // name | pid | cpu | mem | disk
+    in-out property <bool> sort-desc: true;
+    in-out property <int> total-count: 0;
+
+    callback toggle-group(bool);
+    callback sort-by(string);
+    callback select-process(int, string, string);
+    callback kill-selected(bool); // tree?
+    callback open-location();
+    callback open-properties();
+    callback search-web();
+}
+
+component SortHeader inherits TouchArea {
+    in property <string> label;
+    in property <string> sort-key;
+    in property <bool> active;
+    in property <bool> desc;
+    in property <length> col-width;
+    in property <TextHorizontalAlignment> halign: left;
+
+    width: col-width;
+    height: 34px;
+    mouse-cursor: pointer;
+    clicked => { ProcessesState.sort-by(root.sort-key); }
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 4px;
+        alignment: root.halign == right ? end : start;
+
+        Text {
+            text: root.label;
+            font-size: 12px;
+            font-weight: 600;
+            color: active ? Theme.text : Theme.text-muted;
+            vertical-alignment: center;
+        }
+        if active : Text {
+            text: desc ? "\u{E70D}" : "\u{E70E}";
+            font-family: Icons.font;
+            font-size: 9px;
+            color: Theme.accent;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component ProcessesPage inherits VerticalLayout {
+    padding: 16px;
+    spacing: 12px;
+
+    // Toolbar
+    HorizontalLayout {
+        height: 32px;
+        spacing: 12px;
+        alignment: space-between;
+
+        HorizontalLayout {
+            spacing: 14px;
+            alignment: start;
+
+            Text {
+                text: ProcessesState.total-count + " " + @tr("procesos");
+                font-size: 13px;
+                color: Theme.text-muted;
+                vertical-alignment: center;
+            }
+
+            CheckBox {
+                text: @tr("Agrupar por tipo");
+                checked: ProcessesState.group-by-type;
+                toggled => { ProcessesState.toggle-group(self.checked); }
+            }
+        }
+    }
+
+    // Table card
+    Rectangle {
+        vertical-stretch: 1;
+        background: Theme.surface;
+        border-radius: Theme.radius;
+        border-width: 1px;
+        border-color: Theme.border;
+        clip: true;
+
+        VerticalLayout {
+            spacing: 0px;
+
+            // Header row
+            Rectangle {
+                height: 34px;
+                background: Theme.surface-alt;
+
+                Rectangle {
+                    y: parent.height - 1px;
+                    width: parent.width;
+                    height: 1px;
+                    background: Theme.border;
+                }
+
+                HorizontalLayout {
+                    spacing: 0px;
+                    SortHeader {
+                        horizontal-stretch: 1;
+                        label: @tr("Nombre");
+                        sort-key: "name";
+                        active: ProcessesState.sort-col == "name";
+                        desc: ProcessesState.sort-desc;
+                        col-width: 260px;
+                    }
+                    SortHeader {
+                        label: @tr("PID");
+                        sort-key: "pid";
+                        active: ProcessesState.sort-col == "pid";
+                        desc: ProcessesState.sort-desc;
+                        col-width: 78px;
+                        halign: right;
+                    }
+                    SortHeader {
+                        label: @tr("CPU");
+                        sort-key: "cpu";
+                        active: ProcessesState.sort-col == "cpu";
+                        desc: ProcessesState.sort-desc;
+                        col-width: 110px;
+                        halign: right;
+                    }
+                    SortHeader {
+                        label: @tr("Memoria");
+                        sort-key: "mem";
+                        active: ProcessesState.sort-col == "mem";
+                        desc: ProcessesState.sort-desc;
+                        col-width: 110px;
+                        halign: right;
+                    }
+                    SortHeader {
+                        label: @tr("Disco");
+                        sort-key: "disk";
+                        active: ProcessesState.sort-col == "disk";
+                        desc: ProcessesState.sort-desc;
+                        col-width: 105px;
+                        halign: right;
+                    }
+                    Rectangle {
+                        width: 110px;
+                        Text {
+                            x: 8px;
+                            text: @tr("Estado");
+                            font-size: 12px;
+                            font-weight: 600;
+                            color: Theme.text-muted;
+                            vertical-alignment: center;
+                            height: parent.height;
+                        }
+                    }
+                }
+            }
+
+            // Virtualized rows
+            ListView {
+                vertical-stretch: 1;
+
+                for row in ProcessesState.rows : Rectangle {
+                    height: row.is-header ? 30px : 32px;
+                    background: row.is-header ? Theme.surface-alt
+                              : (row.pid == ProcessesState.selected-pid ? Theme.accent-soft
+                              : (rtouch.has-hover ? Theme.surface-alt : transparent));
+
+                    Rectangle {
+                        y: parent.height - 1px;
+                        width: parent.width;
+                        height: 1px;
+                        background: Theme.border-subtle;
+                    }
+
+                    if row.is-header : HorizontalLayout {
+                        padding-left: 12px;
+                        Text {
+                            text: row.name;
+                            font-size: 12px;
+                            font-weight: 700;
+                            color: Theme.accent;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    rtouch := TouchArea {
+                        enabled: !row.is-header;
+                        mouse-cursor: row.is-header ? default : pointer;
+                        clicked => {
+                            ProcessesState.select-process(row.pid, row.name, row.exe-path);
+                        }
+                    }
+
+                    if !row.is-header : HorizontalLayout {
+                        spacing: 0px;
+
+                        Text {
+                            horizontal-stretch: 1;
+                            min-width: 260px;
+                            text: "  " + row.name;
+                            font-size: 13px;
+                            color: Theme.text;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+
+                        Text {
+                            width: 78px;
+                            text: row.pid + "  ";
+                            font-size: 12px;
+                            color: Theme.text-muted;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                        }
+
+                        Rectangle {
+                            width: 110px;
+                            Rectangle {
+                                x: 8px;
+                                y: 6px;
+                                width: parent.width - 16px;
+                                height: 20px;
+                                border-radius: 4px;
+                                background: row.cpu-value > 50 ? #ef444440
+                                          : row.cpu-value > 15 ? #f59e0b35
+                                          : row.cpu-value > 1 ? #3b82f625
+                                          : transparent;
+                            }
+                            Text {
+                                width: parent.width;
+                                height: parent.height;
+                                text: row.cpu-text + "  ";
+                                font-size: 12px;
+                                color: Theme.text;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        Text {
+                            width: 110px;
+                            text: row.mem-text + "  ";
+                            font-size: 12px;
+                            color: Theme.text;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                        }
+
+                        Text {
+                            width: 105px;
+                            text: row.disk-text + "  ";
+                            font-size: 12px;
+                            color: Theme.text-muted;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                        }
+
+                        Text {
+                            width: 110px;
+                            text: "  " + row.status;
+                            font-size: 12px;
+                            color: Theme.text-muted;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Action bar
+    Card {
+        pad: 10px;
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: space-between;
+
+            Text {
+                text: ProcessesState.selected-pid > 0
+                    ? ProcessesState.selected-name + " (PID " + ProcessesState.selected-pid + ")"
+                    : @tr("Selecciona un proceso para ver las acciones");
+                font-size: 12px;
+                color: Theme.text-muted;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                Button {
+                    text: @tr("Abrir ubicación");
+                    enabled: ProcessesState.selected-path != "";
+                    clicked => { ProcessesState.open-location(); }
+                }
+                Button {
+                    text: @tr("Propiedades");
+                    enabled: ProcessesState.selected-path != "";
+                    clicked => { ProcessesState.open-properties(); }
+                }
+                Button {
+                    text: @tr("Buscar en la web");
+                    enabled: ProcessesState.selected-pid > 0;
+                    clicked => { ProcessesState.search-web(); }
+                }
+                Button {
+                    text: @tr("Finalizar tarea");
+                    primary: true;
+                    enabled: ProcessesState.selected-pid > 0;
+                    clicked => { ProcessesState.kill-selected(false); }
+                }
+            }
+        }
+    }
+}

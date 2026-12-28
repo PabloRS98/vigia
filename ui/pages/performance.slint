@@ -1,0 +1,188 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Card } from "../components/card.slint";
+import { Sparkline } from "../components/sparkline.slint";
+
+export struct PerfMetricCard {
+    id: string,
+    title: string,
+    subtitle: string,
+    value-text: string,
+    line-path: string,
+    area-path: string,
+    color: color,
+    fill: color,
+}
+
+export global PerfState {
+    in-out property <string> selected-id: "cpu";
+    in-out property <[PerfMetricCard]> cards: [];
+    in-out property <string> main-title: "CPU";
+    in-out property <string> main-subtitle: "";
+    in-out property <string> main-value: "0,0 %";
+    in-out property <string> main-line: "";
+    in-out property <string> main-area: "";
+    in-out property <color> main-color: #3b82f6;
+    in-out property <color> main-fill: #3b82f630;
+    in-out property <string> cpu-brand: "";
+    in-out property <string> cpu-cores: "";
+    in-out property <string> cpu-freq: "";
+    in-out property <string> mem-summary: "";
+    in-out property <string> uptime-text: "";
+    in-out property <string> windows-version: "";
+    callback select-metric(string);
+}
+
+component InfoPair inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+    height: 22px;
+    Text {
+        text: root.label;
+        font-size: 12px;
+        color: Theme.text-muted;
+        width: 150px;
+        vertical-alignment: center;
+    }
+    Text {
+        text: root.value;
+        font-size: 12px;
+        font-weight: 500;
+        color: Theme.text;
+        vertical-alignment: center;
+        overflow: elide;
+        horizontal-stretch: 1;
+    }
+}
+
+export component PerformancePage inherits HorizontalLayout {
+    padding: 16px;
+    spacing: 16px;
+
+    // Left selector column
+    ScrollView {
+        width: 240px;
+
+        VerticalLayout {
+            spacing: 8px;
+            alignment: start;
+
+            for c in PerfState.cards : Rectangle {
+                height: 76px;
+                border-radius: Theme.radius;
+                background: c.id == PerfState.selected-id ? Theme.accent-soft : Theme.surface;
+                border-width: 1px;
+                border-color: c.id == PerfState.selected-id ? Theme.accent : Theme.border;
+
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { PerfState.select-metric(c.id); }
+                }
+
+                HorizontalLayout {
+                    padding: 10px;
+                    spacing: 10px;
+
+                    Sparkline {
+                        width: 72px;
+                        height: 54px;
+                        line-path: c.line-path;
+                        area-path: c.area-path;
+                        stroke: c.color;
+                        fill: c.fill;
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 2px;
+                        horizontal-stretch: 1;
+
+                        Text {
+                            text: c.title;
+                            font-size: 13px;
+                            font-weight: 600;
+                            color: Theme.text;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: c.value-text;
+                            font-size: 15px;
+                            font-weight: 700;
+                            color: c.color;
+                        }
+                        Text {
+                            text: c.subtitle;
+                            font-size: 11px;
+                            color: Theme.text-muted;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Right detail panel
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 14px;
+
+        Card {
+            vertical-stretch: 1;
+            pad: 20px;
+
+            HorizontalLayout {
+                alignment: space-between;
+                VerticalLayout {
+                    spacing: 2px;
+                    Text {
+                        text: PerfState.main-title;
+                        font-size: 20px;
+                        font-weight: 600;
+                        color: Theme.text;
+                    }
+                    Text {
+                        text: PerfState.main-subtitle;
+                        font-size: 12px;
+                        color: Theme.text-muted;
+                    }
+                }
+                Text {
+                    text: PerfState.main-value;
+                    font-size: 28px;
+                    font-weight: 700;
+                    color: PerfState.main-color;
+                    vertical-alignment: center;
+                }
+            }
+
+            Rectangle { height: 6px; }
+
+            Sparkline {
+                vertical-stretch: 1;
+                min-height: 220px;
+                show-grid: true;
+                line-path: PerfState.main-line;
+                area-path: PerfState.main-area;
+                stroke: PerfState.main-color;
+                fill: PerfState.main-fill;
+            }
+        }
+
+        Card {
+            pad: 16px;
+            Text {
+                text: @tr("Información del sistema");
+                font-size: 14px;
+                font-weight: 600;
+                color: Theme.text;
+            }
+            InfoPair { label: @tr("Procesador"); value: PerfState.cpu-brand; }
+            InfoPair { label: @tr("Núcleos lógicos"); value: PerfState.cpu-cores; }
+            InfoPair { label: @tr("Frecuencia base"); value: PerfState.cpu-freq; }
+            InfoPair { label: @tr("Memoria"); value: PerfState.mem-summary; }
+            InfoPair { label: @tr("Tiempo activo"); value: PerfState.uptime-text; }
+            InfoPair { label: @tr("Sistema operativo"); value: PerfState.windows-version; }
+        }
+    }
+}

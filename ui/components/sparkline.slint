@@ -1,0 +1,57 @@
+import { Theme } from "../theme.slint";
+
+export component Sparkline inherits Rectangle {
+    in property <string> line-path;
+    in property <string> area-path;
+    in property <color> stroke: Theme.accent;
+    in property <color> fill: Theme.accent-soft;
+    in property <bool> show-grid: false;
+
+    background: transparent;
+    border-radius: 6px;
+    clip: true;
+
+    if show-grid : Rectangle {
+        y: parent.height * 0.25;
+        width: parent.width;
+        height: 1px;
+        background: Theme.border-subtle;
+    }
+    if show-grid : Rectangle {
+        y: parent.height * 0.50;
+        width: parent.width;
+        height: 1px;
+        background: Theme.border-subtle;
+    }
+    if show-grid : Rectangle {
+        y: parent.height * 0.75;
+        width: parent.width;
+        height: 1px;
+        background: Theme.border-subtle;
+    }
+
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        commands: root.area-path;
+        fill: root.fill;
+        stroke-width: 0px;
+    }
+
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        commands: root.line-path;
+        stroke: root.stroke;
+        stroke-width: 2px;
+        fill: transparent;
+    }
+}

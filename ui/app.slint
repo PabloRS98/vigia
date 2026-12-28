@@ -6,8 +6,10 @@ import { Badge } from "components/badge.slint";
 import { Card } from "components/card.slint";
 import { Toast, ToastBar } from "components/toast.slint";
 import { Confirm, ConfirmDialog } from "components/confirm-dialog.slint";
+import { ProcessesPage, ProcessesState, ProcessRow } from "pages/processes.slint";
+import { PerformancePage, PerfState, PerfMetricCard } from "pages/performance.slint";
 
-export { Theme, Icons, Toast, Confirm }
+export { Theme, Icons, Toast, Confirm, ProcessesState, ProcessRow, PerfState, PerfMetricCard }
 
 export global Nav {
     in-out property <string> current-page: "home";
@@ -125,35 +127,47 @@ export component AppWindow inherits Window {
                         spacing: 10px;
                         alignment: end;
 
-                        if Nav.show-search : LineEdit {
-                            width: 240px;
-                            height: 32px;
-                            placeholder-text: @tr("Buscar…");
-                            text <=> Nav.search-query;
-                            edited(val) => { Nav.search-changed(val); }
+                        if Nav.show-search : VerticalLayout {
+                            alignment: center;
+                            LineEdit {
+                                width: 240px;
+                                height: 32px;
+                                placeholder-text: @tr("Buscar…");
+                                text <=> Nav.search-query;
+                                edited(val) => { Nav.search-changed(val); }
+                            }
                         }
 
-                        if AdminInfo.is-admin : Badge {
-                            text: @tr("Administrador");
-                            icon: Icons.shield;
-                            bg: Theme.success-soft;
-                            fg: Theme.success;
+                        if AdminInfo.is-admin : VerticalLayout {
+                            alignment: center;
+                            Badge {
+                                text: @tr("Administrador");
+                                icon: Icons.shield;
+                                bg: Theme.success-soft;
+                                fg: Theme.success;
+                            }
                         }
 
                         if !AdminInfo.is-admin : HorizontalLayout {
                             spacing: 8px;
                             alignment: center;
 
-                            Badge {
-                                text: @tr("Usuario estándar");
-                                bg: Theme.surface-alt;
-                                fg: Theme.text-muted;
+                            VerticalLayout {
+                                alignment: center;
+                                Badge {
+                                    text: @tr("Usuario estándar");
+                                    bg: Theme.surface-alt;
+                                    fg: Theme.text-muted;
+                                }
                             }
 
-                            Button {
-                                text: @tr("Reiniciar como administrador");
-                                height: 30px;
-                                clicked => { AdminInfo.relaunch-as-admin(); }
+                            VerticalLayout {
+                                alignment: center;
+                                Button {
+                                    text: @tr("Reiniciar como administrador");
+                                    height: 30px;
+                                    clicked => { AdminInfo.relaunch-as-admin(); }
+                                }
                             }
                         }
                     }
@@ -170,16 +184,8 @@ export component AppWindow inherits Window {
                     description: @tr("Panel de inicio con métricas en vivo, espacio recuperable y optimización con un clic.");
                     icon: Icons.home;
                 }
-                if Nav.current-page == "processes" : PlaceholderPage {
-                    title: @tr("Procesos");
-                    description: @tr("Monitor de procesos en tiempo real con agrupación, búsqueda y acciones rápidas.");
-                    icon: Icons.processes;
-                }
-                if Nav.current-page == "performance" : PlaceholderPage {
-                    title: @tr("Rendimiento");
-                    description: @tr("Gráficos de CPU, memoria, discos y red.");
-                    icon: Icons.performance;
-                }
+                if Nav.current-page == "processes" : ProcessesPage {}
+                if Nav.current-page == "performance" : PerformancePage {}
                 if Nav.current-page == "startup" : PlaceholderPage {
                     title: @tr("Arranque");
                     description: @tr("Gestiona los programas que se inician con Windows.");
