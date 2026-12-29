@@ -19,6 +19,11 @@ export global ServicesState {
     in-out property <int> count: 0;
     in-out property <bool> hide-windows: false;
     in-out property <string> selected-name: "";
+    in-out property <string> selected-display-name: "";
+    in-out property <string> selected-description: "";
+    in-out property <string> selected-safety-label: "";
+    in-out property <string> selected-safety-kind: "caution";
+    in-out property <string> selected-safety-note: "";
     in-out property <bool> selected-running: false;
     callback refresh();
     callback toggle-hide-windows(bool);
@@ -151,6 +156,62 @@ export component ServicesPage inherits VerticalLayout {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    // Service details & safety info panel when a service is selected
+    if ServicesState.selected-name != "" : Rectangle {
+        background: Theme.surface;
+        border-radius: Theme.radius;
+        border-width: 1px;
+        border-color: ServicesState.selected-safety-kind == "critical" ? Theme.danger
+                    : ServicesState.selected-safety-kind == "safe" ? Theme.success
+                    : Theme.border;
+
+        VerticalLayout {
+            padding: 12px;
+            spacing: 4px;
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+
+                Text {
+                    text: ServicesState.selected-display-name != ""
+                        ? ServicesState.selected-display-name
+                        : ServicesState.selected-name;
+                    font-size: 13px;
+                    font-weight: 700;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                }
+                Badge {
+                    text: ServicesState.selected-safety-label;
+                    bg: ServicesState.selected-safety-kind == "critical" ? Theme.danger-soft
+                      : ServicesState.selected-safety-kind == "safe" ? Theme.success-soft
+                      : Theme.warning-soft;
+                    fg: ServicesState.selected-safety-kind == "critical" ? Theme.danger
+                      : ServicesState.selected-safety-kind == "safe" ? Theme.success
+                      : Theme.warning;
+                }
+            }
+
+            Text {
+                text: ServicesState.selected-description;
+                font-size: 12px;
+                color: Theme.text-muted;
+                wrap: word-wrap;
+            }
+
+            Text {
+                text: ServicesState.selected-safety-note;
+                font-size: 11px;
+                font-weight: 600;
+                color: ServicesState.selected-safety-kind == "critical" ? Theme.danger
+                     : ServicesState.selected-safety-kind == "safe" ? Theme.success
+                     : Theme.warning;
+                wrap: word-wrap;
             }
         }
     }

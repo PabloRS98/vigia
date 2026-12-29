@@ -17,6 +17,9 @@ export struct AppRow {
     install-location: string,
     reg-key-path: string,
     is-orphan: bool,
+    safety-label: string,
+    safety-kind: string, // safe | caution | critical
+    safety-note: string,
     badge-text: string,
     badge-kind: string, // none | bloat | optional | admin | orphan
     checked: bool,
@@ -33,6 +36,8 @@ export global AppsState {
     in-out property <string> selected-name: "";
     in-out property <string> selected-location: "";
     in-out property <string> selected-reg-key: "";
+    in-out property <string> selected-safety-note: "";
+    in-out property <string> selected-safety-kind: "safe";
     in-out property <string> sort-col: "name"; // name | publisher | used | size
     in-out property <bool> sort-desc: false;
     in-out property <[AppRow]> rows: [];
@@ -279,6 +284,18 @@ export component AppsPage inherits VerticalLayout {
                                 overflow: elide;
                                 horizontal-stretch: 1;
                             }
+                            if app.safety-label != "" : VerticalLayout {
+                                alignment: center;
+                                Badge {
+                                    text: app.safety-label;
+                                    bg: app.safety-kind == "critical" ? Theme.danger-soft
+                                      : app.safety-kind == "caution" ? Theme.warning-soft
+                                      : Theme.success-soft;
+                                    fg: app.safety-kind == "critical" ? Theme.danger
+                                      : app.safety-kind == "caution" ? Theme.warning
+                                      : Theme.success;
+                                }
+                            }
                             if app.badge-text != "" : VerticalLayout {
                                 alignment: center;
                                 Badge {
@@ -349,10 +366,13 @@ export component AppsPage inherits VerticalLayout {
                 text: AppsState.status-text != ""
                     ? AppsState.status-text
                     : AppsState.selected-id == ""
-                        ? @tr("Selecciona una aplicación para ver su ruta o clave de registro")
-                        : (AppsState.selected-location != "" ? AppsState.selected-location : AppsState.selected-name);
+                        ? @tr("Selecciona una aplicación para ver si es segura de desinstalar")
+                        : (AppsState.selected-safety-note != "" ? AppsState.selected-safety-note : AppsState.selected-name);
                 font-size: 12px;
-                color: AppsState.status-text != "" ? Theme.accent : Theme.text-muted;
+                color: AppsState.status-text != "" ? Theme.accent
+                     : AppsState.selected-safety-kind == "critical" ? Theme.danger
+                     : AppsState.selected-safety-kind == "caution" ? Theme.warning
+                     : Theme.text-muted;
                 vertical-alignment: center;
                 overflow: elide;
                 horizontal-stretch: 1;

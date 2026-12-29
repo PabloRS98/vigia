@@ -1,7 +1,7 @@
 //! Wiring for the Applications (Win32 + Microsoft Store) page.
 
 use crate::core::admin_task::{AdminAction, AdminRequest};
-use crate::core::apps::bloat::BloatKind;
+use crate::core::apps::bloat::{BloatKind, SafetyLevel, classify_win32_safety};
 use crate::core::apps::leftovers::{quarantine_paths, scan_leftovers};
 use crate::core::apps::store::{StoreApp, list_store_apps, remove_appx_current_user};
 use crate::core::apps::uninstall::build_uninstall_command;
@@ -65,10 +65,23 @@ pub fn wire(ui: &AppWindow) {
     ui.global::<AppsState>().on_select_app(move |id, name, loc, reg| {
         if let Some(ui) = weak.upgrade() {
             let st = ui.global::<AppsState>();
+            let (kind, note) = WIN32.with(|w| {
+                w.borrow()
+                    .iter()
+                    .find(|a| a.id == id.as_str())
+                    .map(|a| {
+                        let (lvl, n) =
+                            classify_win32_safety(&a.display_name, &a.publisher, &a.install_location);
+                        (lvl.kind(), n)
+                    })
+                    .unwrap_or(("safe", ""))
+            });
             st.set_selected_id(id);
             st.set_selected_name(name);
             st.set_selected_location(loc);
             st.set_selected_reg_key(reg);
+            st.set_selected_safety_kind(kind.into());
+            st.set_selected_safety_note(note.into());
         }
     });
 
@@ -289,59 +302,91 @@ pub fn wire(ui: &AppWindow) {
                 });
             });
         } else {
-            let queue: Vec<(String, String)> = WIN32.with(|w| {
-                w.borrow()
-                    .iter()
-                    .filter(|a| selected.contains(&a.id))
-                    .map(|a| {
-                        (
-                            a.display_name.clone(),
-                            build_uninstall_command(
-                                &a.uninstall_string,
-                                &a.quiet_uninstall_string,
-                                a.is_inno,
-                                silent,
-                            ),
-                        )
-                    })
-                    .collect()
+            let (queue, risky_names, has_critical) = WIN32.with(|w| {
+                let mut q = Vec::new();
+                let mut risky = Vec::new();
+                let mut crit = false;
+                for a in w.borrow().iter().filter(|a| selected.contains(&a.id)) {
+                    let (lvl, _) =
+                        classify_win32_safety(&a.display_name, &a.publisher, &a.install_location);
+                    if lvl == SafetyLevel::Critical {
+                        crit = true;
+                        risky.push(format!("{} (Crítica)", a.display_name));
+                    } else if lvl == SafetyLevel::Caution {
+                        risky.push(format!("{} (Precaución)", a.display_name));
+                    }
+                    q.push((
+                        a.display_name.clone(),
+                        build_uninstall_command(
+                            &a.uninstall_string,
+                            &a.quiet_uninstall_string,
+                            a.is_inno,
+                            silent,
+                        ),
+                    ));
+                }
+                (q, risky, crit)
             });
             let total = queue.len();
-            ui.global::<AppsState>()
-                .set_status_text(format!("Preparando cola: {total} programas…").into());
-            let weak_bg = ui.as_weak();
-            std::thread::spawn(move || {
-                let mut ok = 0usize;
-                for (i, (name, cmd)) in queue.into_iter().enumerate() {
-                    let msg = format!("Desinstalando {} / {total}: {name}…", i + 1);
-                    let w = weak_bg.clone();
-                    let _ = slint::invoke_from_event_loop(move || {
-                        if let Some(ui) = w.upgrade() {
-                            ui.global::<AppsState>().set_status_text(msg.into());
+            let title = if has_critical {
+                "⚠ Riesgo al desinstalar componentes críticos"
+            } else if !risky_names.is_empty() {
+                "Confirmar desinstalación con precaución"
+            } else {
+                "Confirmar desinstalación"
+            };
+            let body = if !risky_names.is_empty() {
+                format!(
+                    "Se desinstalarán {total} programas.\n\nAtención: incluyen elementos que pueden afectar a Windows u otras apps:\n• {}",
+                    risky_names.join("\n• ")
+                )
+            } else {
+                format!("¿Desinstalar los {total} programas seleccionados? Parecen seguros de eliminar.")
+            };
+            crate::app::ask_confirm(
+                &ui,
+                title,
+                &body,
+                "Desinstalar",
+                has_critical,
+                move |ui| {
+                    ui.global::<AppsState>()
+                        .set_status_text(format!("Preparando cola: {total} programas…").into());
+                    let weak_bg = ui.as_weak();
+                    std::thread::spawn(move || {
+                        let mut ok = 0usize;
+                        for (i, (name, cmd)) in queue.into_iter().enumerate() {
+                            let msg = format!("Desinstalando {} / {total}: {name}…", i + 1);
+                            let w = weak_bg.clone();
+                            let _ = slint::invoke_from_event_loop(move || {
+                                if let Some(ui) = w.upgrade() {
+                                    ui.global::<AppsState>().set_status_text(msg.into());
+                                }
+                            });
+                            let req = AdminRequest {
+                                actions: vec![AdminAction::UninstallWin32 { cmds: vec![cmd] }],
+                            };
+                            if let Ok(r) = elevation::run_elevated(&req)
+                                && r.results.first().map(|x| x.ok).unwrap_or(false)
+                            {
+                                ok += 1;
+                            }
                         }
+                        let _ = slint::invoke_from_event_loop(move || {
+                            CHECKED.with(|c| c.borrow_mut().clear());
+                            if let Some(ui) = weak_bg.upgrade() {
+                                ui.global::<AppsState>().set_status_text("".into());
+                                crate::app::show_toast(
+                                    &ui,
+                                    "info",
+                                    &format!("Cola finalizada: {ok} / {total} desinstalados"),
+                                );
+                                refresh(&ui);
+                            }
+                        });
                     });
-                    let req = AdminRequest {
-                        actions: vec![AdminAction::UninstallWin32 { cmds: vec![cmd] }],
-                    };
-                    if let Ok(r) = elevation::run_elevated(&req)
-                        && r.results.first().map(|x| x.ok).unwrap_or(false)
-                    {
-                        ok += 1;
-                    }
-                }
-                let _ = slint::invoke_from_event_loop(move || {
-                    CHECKED.with(|c| c.borrow_mut().clear());
-                    if let Some(ui) = weak_bg.upgrade() {
-                        ui.global::<AppsState>().set_status_text("".into());
-                        crate::app::show_toast(
-                            &ui,
-                            "info",
-                            &format!("Cola finalizada: {ok} / {total} desinstalados"),
-                        );
-                        refresh(&ui);
-                    }
-                });
-            });
+                },
+            );
         }
     });
 }
@@ -414,6 +459,8 @@ pub fn push_rows(ui: &AppWindow) {
                     if is_chk {
                         sel += 1;
                     }
+                    let (safety, safety_note) =
+                        classify_win32_safety(&a.display_name, &a.publisher, &a.install_location);
                     let (badge_text, badge_kind) = if a.is_orphan {
                         ("Huérfana", "orphan")
                     } else if a.scope == "Sistema" {
@@ -436,6 +483,9 @@ pub fn push_rows(ui: &AppWindow) {
                         install_location: a.install_location.clone().into(),
                         reg_key_path: a.reg_key_path.clone().into(),
                         is_orphan: a.is_orphan,
+                        safety_label: safety.label().into(),
+                        safety_kind: safety.kind().into(),
+                        safety_note: safety_note.into(),
                         badge_text: badge_text.into(),
                         badge_kind: badge_kind.into(),
                         checked: is_chk,
@@ -471,6 +521,9 @@ pub fn push_rows(ui: &AppWindow) {
                         install_location: "".into(),
                         reg_key_path: "".into(),
                         is_orphan: false,
+                        safety_label: "Segura".into(),
+                        safety_kind: "safe".into(),
+                        safety_note: "Paquete gestionado por winget.".into(),
                         badge_text: if has_upd {
                             "Actualización".into()
                         } else {
@@ -499,6 +552,20 @@ pub fn push_rows(ui: &AppWindow) {
                         BloatKind::Optional => ("Opcional", "optional"),
                         _ => ("", "none"),
                     };
+                    let (safety, safety_note) = match a.bloat {
+                        BloatKind::Protected => (
+                            SafetyLevel::Critical,
+                            "Paquete protegido de Windows: desinstalarlo puede romper la Tienda o el sistema.",
+                        ),
+                        BloatKind::Optional => (
+                            SafetyLevel::Caution,
+                            "Componente opcional de Windows: revisa si usas Xbox/juegos antes de quitarlo.",
+                        ),
+                        _ => (
+                            SafetyLevel::Safe,
+                            "Aplicación de Store segura de desinstalar si no la necesitas.",
+                        ),
+                    };
                     list.push(AppRow {
                         id: a.full_name.clone().into(),
                         name: a.display_name.clone().into(),
@@ -510,6 +577,9 @@ pub fn push_rows(ui: &AppWindow) {
                         install_location: "".into(),
                         reg_key_path: "".into(),
                         is_orphan: false,
+                        safety_label: safety.label().into(),
+                        safety_kind: safety.kind().into(),
+                        safety_note: safety_note.into(),
                         badge_text: badge_text.into(),
                         badge_kind: badge_kind.into(),
                         checked: is_chk,
