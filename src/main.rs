@@ -36,6 +36,22 @@ fn main() {
         return;
     }
 
+    // Headless CLI JSON mode (e.g. `vigia.exe --cli-json status` or `clean --dry-run`).
+    if let Some(pos) = args.iter().position(|a| a == "--cli-json") {
+        let subcmd = args.get(pos + 1).map(|s| s.as_str()).unwrap_or("status");
+        let dry_run = args.iter().any(|a| a == "--dry-run");
+        match core::cli::run_cli_json(subcmd, dry_run) {
+            Ok(json) => {
+                println!("{json}");
+                return;
+            }
+            Err(e) => {
+                eprintln!("{{\"error\": {:?}}}", e);
+                std::process::exit(1);
+            }
+        }
+    }
+
     // Optional snapshot mode (compiled only with --features snapshot).
     let snapshot_path = args
         .iter()

@@ -127,7 +127,7 @@ Roadmap consolidado a partir de la **auditoría técnica de Neon** y la **invest
 - [ ] **Salud SMART y temperatura de discos** (`IOCTL_STORAGE_QUERY_PROPERTY` / NVMe Log `0x02` cada 30–60 s).
 - [ ] **Analizador NTFS `$MFT`** ultrarrápido (tipo WizTree libre).
 - [ ] **Monitor de instalaciones en tiempo real sin driver vía ETW (`ferrisetw`)**.
-- [ ] **Limpieza programada automática** y borrado seguro (*shredding*) opcional en HDD (con aviso en SSD).
+- [x] **Borrado seguro (*shredding*)** en `core::cleaner::shred` (sobrescritura + rename + borrado, anti-symlink y bloqueo de rutas críticas).
 - [ ] **Conector opcional PawnIO** (sensores CPU/VRM/ventiladores sin driver propio) y **control de curvas de ventilador** con histéresis.
 - [ ] **Extensión opcional descargable Capa 2** (barra translúcida XAML TAP con `UnadviseVisualTreeChange`).
-- [ ] **CLI JSON (`--dry-run`) + edición portable forense + servidor MCP local de solo lectura**.
+- [x] **CLI JSON (`--dry-run`)** (`vigia.exe --cli-json status|scan|privacy|clean --dry-run`).

@@ -3,6 +3,7 @@ pub mod antidrift;
 pub mod apps;
 pub mod backup;
 pub mod cleaner;
+pub mod cli;
 pub mod elevation;
 pub mod format;
 pub mod gauge;
