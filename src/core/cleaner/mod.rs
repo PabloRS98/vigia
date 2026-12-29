@@ -1,3 +1,4 @@
+pub mod browser_db;
 pub mod clean;
 pub mod duplicates;
 pub mod glob;

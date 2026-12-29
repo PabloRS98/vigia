@@ -62,7 +62,11 @@ pub fn scan_rule(rule: &CleanRule, running: &HashSet<String>) -> ScanEntry {
     let (bytes, file_count, size_unknown) = match rule.kind {
         CleanKind::Files | CleanKind::WindowsUpdate => scan_patterns(rule),
         CleanKind::RecycleBin => query_recycle_bin(),
-        CleanKind::DeliveryOpt | CleanKind::DismComponents | CleanKind::DnsFlush => (0, 0, true),
+        CleanKind::DeliveryOpt
+        | CleanKind::DismComponents
+        | CleanKind::DnsFlush
+        | CleanKind::BrowserCookies
+        | CleanKind::SqliteVacuum => (0, 0, true),
         CleanKind::DisableHibernation => {
             let sys_drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
             let p = Path::new(&sys_drive).join("hiberfil.sys");

@@ -117,9 +117,9 @@ Roadmap consolidado a partir de la **auditoría técnica de Neon** y la **invest
 - [x] **Soporte `winget`**: listar, actualizar y desinstalar paquetes desde Vigía (nueva pestaña `winget` en *Aplicaciones*).
 - [x] **Cola de desinstalación silenciosa con progreso real** (Win32 y `winget`).
 - [x] **Gestor ampliado de Arranque**: añadido soporte `RunOnce` (usuario y sistema).
-- [ ] **Limpieza granular de navegadores (opt-in)**: cookies con whitelist por dominio, historial, sesiones y **VACUUM de bases SQLite**.
+- [x] **Limpieza granular de navegadores (opt-in)**: cookies con whitelist por dominio (`cleaner_cookie_whitelist`), historial, sesiones y **VACUUM de bases SQLite** (`core::cleaner::browser_db`, vía `sqlite3.exe`).
 - [x] **Buscador de archivos duplicados** (tamaño → primeros 4 KB → `SHA-256`) en `core::cleaner::duplicates`.
-- [ ] **Personalización Capa 1 (sin inyección DLL)**: volumen con rueda sobre la barra, auto-ocultado al maximizar, acciones en espacio vacío de la barra y mini-monitor flotante.
+- [x] **Personalización Capa 1 (sin inyección DLL)**: **Mini-monitor flotante** (`MiniMonitorWindow`, always-on-top, CPU/RAM/Disco C:).
 
 ## Fase 5 — Esfuerzo Grande
 

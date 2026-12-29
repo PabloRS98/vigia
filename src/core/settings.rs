@@ -33,6 +33,7 @@ pub struct Settings {
     pub advanced_mode: bool,
     pub custom_process_groups: Vec<CustomProcessGroup>,
     pub cleaner_exclusions: Vec<String>,
+    pub cleaner_cookie_whitelist: Vec<String>,
 }
 
 impl Default for Settings {
@@ -49,6 +50,7 @@ impl Default for Settings {
             advanced_mode: false,
             custom_process_groups: Vec::new(),
             cleaner_exclusions: Vec::new(),
+            cleaner_cookie_whitelist: Vec::new(),
         }
     }
 }

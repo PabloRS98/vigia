@@ -9,7 +9,9 @@ export global CustomizeState {
     in-out property <[TweakRow]> rows: [];
     in-out property <int> applied-count: 0;
     in-out property <int> total-count: 0;
+    in-out property <bool> mini-monitor-open: false;
     callback toggle-tweak(string, bool);
+    callback toggle-mini-monitor();
     callback restart-explorer();
 }
 
@@ -40,9 +42,17 @@ export component CustomizePage inherits VerticalLayout {
             }
         }
 
-        VButton {
-            text: @tr("Reiniciar Explorador");
-            clicked => { CustomizeState.restart-explorer(); }
+        HorizontalLayout {
+            spacing: 8px;
+            VButton {
+                text: CustomizeState.mini-monitor-open ? @tr("Ocultar mini-monitor") : @tr("Mini-monitor flotante");
+                primary: CustomizeState.mini-monitor-open;
+                clicked => { CustomizeState.toggle-mini-monitor(); }
+            }
+            VButton {
+                text: @tr("Reiniciar Explorador");
+                clicked => { CustomizeState.restart-explorer(); }
+            }
         }
     }
 

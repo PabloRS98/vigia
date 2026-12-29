@@ -200,21 +200,75 @@ fn main() {
         _ => {}
     }
 
+    // Optional floating always-on-top Mini-Monitor window (Capa 1, zero DLL injection).
+    let mini_mon = std::rc::Rc::new(std::cell::RefCell::new(None::<MiniMonitorWindow>));
+    {
+        let weak_ui = ui.as_weak();
+        let mini_ref = std::rc::Rc::clone(&mini_mon);
+        ui.global::<CustomizeState>().on_toggle_mini_monitor(move || {
+            let mut slot = mini_ref.borrow_mut();
+            if let Some(win) = slot.take() {
+                let _ = win.hide();
+                if let Some(ui) = weak_ui.upgrade() {
+                    ui.global::<CustomizeState>().set_mini_monitor_open(false);
+                }
+            } else if let Ok(win) = MiniMonitorWindow::new() {
+                let weak_ui_close = weak_ui.clone();
+                let mini_close = std::rc::Rc::clone(&mini_ref);
+                win.on_close_requested(move || {
+                    if let Some(w) = mini_close.borrow_mut().take() {
+                        let _ = w.hide();
+                    }
+                    if let Some(ui) = weak_ui_close.upgrade() {
+                        ui.global::<CustomizeState>().set_mini_monitor_open(false);
+                    }
+                });
+                let _ = win.show();
+                *slot = Some(win);
+                if let Some(ui) = weak_ui.upgrade() {
+                    ui.global::<CustomizeState>().set_mini_monitor_open(true);
+                }
+            }
+        });
+    }
+
     // Refresh visible pages on a timer (skips all UI work when window is minimized).
     let timer = slint::Timer::default();
     let weak = ui.as_weak();
     let sampler_tick = std::rc::Rc::clone(&sampler);
+    let mini_tick = std::rc::Rc::clone(&mini_mon);
     timer.start(
         slint::TimerMode::Repeated,
         std::time::Duration::from_millis(settings.refresh_ms.clamp(250, 5000)),
         move || {
             if let Some(ui) = weak.upgrade() {
+                let mini_open = mini_tick.borrow().is_some();
                 let minimized = is_window_minimized(&ui);
-                sampler_tick.set_window_visible(!minimized);
+                sampler_tick.set_window_visible(!minimized || mini_open);
+                let snap = sampler_tick.snapshot();
+                if let Some(win) = mini_tick.borrow().as_ref() {
+                    win.set_cpu_text(format!("{:.0} %", snap.cpu_global).into());
+                    win.set_ram_text(format!("{:.0} %", snap.mem_percent).into());
+                    let disk_pct = snap
+                        .disks
+                        .iter()
+                        .find(|d| d.mount.to_ascii_uppercase().starts_with('C'))
+                        .or_else(|| snap.disks.first())
+                        .map(|d| {
+                            if d.total_bytes > 0 {
+                                d.total_bytes.saturating_sub(d.available_bytes) as f32
+                                    / d.total_bytes as f32
+                                    * 100.0
+                            } else {
+                                0.0
+                            }
+                        })
+                        .unwrap_or(0.0);
+                    win.set_disk_text(format!("{disk_pct:.0} %").into());
+                }
                 if minimized {
                     return;
                 }
-                let snap = sampler_tick.snapshot();
                 app::home::update_metrics(&ui, &snap);
                 app::processes::update(&ui, &snap);
                 app::performance::update(&ui, &snap);

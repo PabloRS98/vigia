@@ -1,5 +1,6 @@
 //! Cleaner execution helpers (respects min_age_hours and never removes root directories).
 
+use crate::core::cleaner::browser_db::{clean_cookies_db, has_sqlite3, vacuum_sqlite_file};
 use crate::core::cleaner::glob::{CleanTarget, expand_pattern, is_older_than};
 use crate::core::cleaner::rules::{CleanKind, CleanRule, find_rule};
 use crate::core::cleaner::scan::{query_recycle_bin, running_process_names};
@@ -127,6 +128,57 @@ fn clean_rule(rule: &CleanRule) -> CleanSummary {
                 Ok(out) if out.status.success() => s.notes.push("Caché DNS vaciada".into()),
                 _ => s.notes.push("No se pudo vaciar la caché DNS".into()),
             }
+            s
+        }
+        CleanKind::BrowserCookies => {
+            let mut s = CleanSummary::default();
+            if !has_sqlite3() {
+                s.notes
+                    .push("Cookies omitidas: sqlite3.exe no está instalado en PATH".into());
+                return s;
+            }
+            let whitelist = Settings::load().cleaner_cookie_whitelist;
+            for pat in rule.patterns {
+                for target in expand_pattern(pat) {
+                    if let CleanTarget::File(f) = target
+                        && !is_reparse_point(&f)
+                    {
+                        match clean_cookies_db(&f, &whitelist) {
+                            Ok(saved) => {
+                                s.bytes_freed = s.bytes_freed.saturating_add(saved);
+                                s.files_removed += 1;
+                            }
+                            Err(_) => s.skipped += 1,
+                        }
+                    }
+                }
+            }
+            s.notes.push("Cookies limpiadas respetando whitelist".into());
+            s
+        }
+        CleanKind::SqliteVacuum => {
+            let mut s = CleanSummary::default();
+            if !has_sqlite3() {
+                s.notes
+                    .push("VACUUM omitido: sqlite3.exe no está instalado en PATH".into());
+                return s;
+            }
+            for pat in rule.patterns {
+                for target in expand_pattern(pat) {
+                    if let CleanTarget::File(f) = target
+                        && !is_reparse_point(&f)
+                    {
+                        match vacuum_sqlite_file(&f) {
+                            Ok(saved) => {
+                                s.bytes_freed = s.bytes_freed.saturating_add(saved);
+                                s.files_removed += 1;
+                            }
+                            Err(_) => s.skipped += 1,
+                        }
+                    }
+                }
+            }
+            s.notes.push("Bases SQLite compactadas (VACUUM)".into());
             s
         }
     }

@@ -9,6 +9,8 @@ pub enum CleanKind {
     DismComponents,
     DisableHibernation,
     DnsFlush,
+    BrowserCookies,
+    SqliteVacuum,
 }
 
 #[derive(Debug, Clone)]
@@ -354,6 +356,38 @@ pub fn rules() -> &'static [CleanRule] {
                 "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data\\*\\Sessions\\**",
             ],
             skip_if_process: &["chrome.exe", "msedge.exe", "brave.exe"],
+        },
+        CleanRule {
+            id: "browser_cookies_optin",
+            name: "Cookies de navegadores con whitelist (opt-in)",
+            description: "Opcional. Limpia cookies en Chrome, Edge y Brave (cerrados) respetando cleaner_cookie_whitelist. Requiere sqlite3.exe.",
+            admin: false,
+            recommended: false,
+            min_age_hours: 0,
+            kind: CleanKind::BrowserCookies,
+            patterns: &[
+                "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Network\\Cookies",
+                "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\Network\\Cookies",
+                "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data\\*\\Network\\Cookies",
+            ],
+            skip_if_process: &["chrome.exe", "msedge.exe", "brave.exe"],
+        },
+        CleanRule {
+            id: "browser_sqlite_vacuum",
+            name: "Compactar bases SQLite de navegadores (VACUUM)",
+            description: "Opcional. Optimiza History y Web Data en Chrome, Edge, Brave y Firefox (cerrados). Requiere sqlite3.exe.",
+            admin: false,
+            recommended: false,
+            min_age_hours: 0,
+            kind: CleanKind::SqliteVacuum,
+            patterns: &[
+                "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\History",
+                "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Web Data",
+                "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\History",
+                "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data\\*\\History",
+                "%APPDATA%\\Mozilla\\Firefox\\Profiles\\*\\places.sqlite",
+            ],
+            skip_if_process: &["chrome.exe", "msedge.exe", "brave.exe", "firefox.exe"],
         },
         CleanRule {
             id: "dns_flush",

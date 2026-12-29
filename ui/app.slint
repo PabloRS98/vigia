@@ -184,6 +184,70 @@ export component AppWindow inherits Window {
     }
 }
 
+export component MiniMonitorWindow inherits Window {
+    title: @tr("Vigía Mini");
+    width: 268px;
+    height: 46px;
+    always-on-top: true;
+    background: #171a20;
+
+    in-out property <string> cpu-text: "0 %";
+    in-out property <string> ram-text: "0 %";
+    in-out property <string> disk-text: "0 %";
+    callback close-requested();
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #171a20;
+        border-width: 1px;
+        border-color: #323742;
+        border-radius: 8px;
+
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 10px;
+            spacing: 12px;
+            alignment: space-between;
+
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: start;
+
+                VerticalLayout {
+                    alignment: center;
+                    Text { text: "CPU"; font-size: 9px; color: #9aa3b2; }
+                    Text { text: root.cpu-text; font-size: 12px; font-weight: 700; color: #3b82f6; }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Text { text: "RAM"; font-size: 9px; color: #9aa3b2; }
+                    Text { text: root.ram-text; font-size: 12px; font-weight: 700; color: #8b5cf6; }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Text { text: "C:"; font-size: 9px; color: #9aa3b2; }
+                    Text { text: root.disk-text; font-size: 12px; font-weight: 700; color: #22c55e; }
+                }
+            }
+
+            TouchArea {
+                width: 20px;
+                mouse-cursor: pointer;
+                clicked => { root.close-requested(); }
+                Text {
+                    text: Icons.close;
+                    font-family: Icons.font;
+                    font-size: 10px;
+                    color: #9aa3b2;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
+
 export component VigiaTray inherits SystemTrayIcon {
     icon: @image-url("../assets/vigia.png");
     tooltip: @tr("Vigía — Monitor y optimizador");
