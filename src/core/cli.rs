@@ -167,8 +167,12 @@ pub fn run_cli_json(subcmd: &str, dry_run: bool) -> Result<String, String> {
             })
             .map_err(|e| e.to_string())
         }
+        "smart" => {
+            let health = crate::core::smart::query_disk_health();
+            serde_json::to_string_pretty(&health).map_err(|e| e.to_string())
+        }
         other => Err(format!(
-            "Subcomando desconocido: {other}. Usa: status | scan | privacy | clean --dry-run"
+            "Subcomando desconocido: {other}. Usa: status | scan | privacy | smart | clean --dry-run"
         )),
     }
 }

@@ -124,10 +124,10 @@ Roadmap consolidado a partir de la **auditoría técnica de Neon** y la **invest
 ## Fase 5 — Esfuerzo Grande
 
 - [ ] **Monitor avanzado de GPU/NPU**: DXGI/PDH/D3DKMT genérico + `ADLX` (AMD) e `IGCL` (Intel).
-- [ ] **Salud SMART y temperatura de discos** (`IOCTL_STORAGE_QUERY_PROPERTY` / NVMe Log `0x02` cada 30–60 s).
+- [x] **Salud SMART y temperatura de discos** (`core::smart`, vía CIM Storage sin driver kernel).
 - [ ] **Analizador NTFS `$MFT`** ultrarrápido (tipo WizTree libre).
 - [ ] **Monitor de instalaciones en tiempo real sin driver vía ETW (`ferrisetw`)**.
 - [x] **Borrado seguro (*shredding*)** en `core::cleaner::shred` (sobrescritura + rename + borrado, anti-symlink y bloqueo de rutas críticas).
 - [ ] **Conector opcional PawnIO** (sensores CPU/VRM/ventiladores sin driver propio) y **control de curvas de ventilador** con histéresis.
 - [ ] **Extensión opcional descargable Capa 2** (barra translúcida XAML TAP con `UnadviseVisualTreeChange`).
-- [x] **CLI JSON (`--dry-run`)** (`vigia.exe --cli-json status|scan|privacy|clean --dry-run`).
+- [x] **CLI JSON (`--dry-run`) + servidor MCP local de solo lectura** (`--cli-json` y `--mcp-stdio`).

@@ -36,6 +36,12 @@ fn main() {
         return;
     }
 
+    // Read-only local MCP server over stdio (`vigia.exe --mcp-stdio`).
+    if args.iter().any(|a| a == "--mcp-stdio") {
+        core::mcp::serve_stdio();
+        return;
+    }
+
     // Headless CLI JSON mode (e.g. `vigia.exe --cli-json status` or `clean --dry-run`).
     if let Some(pos) = args.iter().position(|a| a == "--cli-json") {
         let subcmd = args.get(pos + 1).map(|s| s.as_str()).unwrap_or("status");
