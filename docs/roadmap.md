@@ -29,7 +29,39 @@ Roadmap consolidado a partir de la **auditoría técnica de Neon** y la **invest
 
 ---
 
-## 1. Seguridad y correcciones pendientes (Auditoría Neon)
+## Fase 0 — Estabilidad, diagnóstico de cierres y rendimiento real (Prioridad máxima)
+
+> Objetivo: que Vigía no se cierre nunca, no degrade el rendimiento del equipo y gaste lo mínimo en reposo.
+
+- [ ] **Registro de fallos y panics (`panic_hook`)**: guardar stack traces y errores en `%LOCALAPPDATA%\Vigia\logs\vigia.log` para diagnosticar cierres inesperados.
+- [ ] **Auditar y corregir cierres en tiempo de ejecución**:
+  - [ ] Revisar `src/core/hardware.rs` (`nvml-wrapper` / `smbios-lib`), `src/core/apps/store.rs` (inicialización WinRT/COM en hilo secundario), `src/core/elevation.rs` (`WaitForSingleObject` fuera del hilo UI) y timers de Slint.
+  - [ ] Revisar Event Viewer de Windows para capturar el motivo exacto de los cierres de ayer (si quedaron registrados).
+- [ ] **Muestreo por capas y pausa en segundo plano**:
+  - [ ] Comprobar `IsIconic(hwnd)` y `active_page` (`AtomicU8`/`AtomicBool`).
+  - [ ] Pausar `refresh_processes_specifics`, discos, red y GPU cuando la ventana está minimizada o en pestañas no-monitor.
+  - [ ] Desactivar el timer de animación de **33 ms** cuando no estés en *Inicio*/*Rendimiento* o cuando los valores ya estén estabilizados.
+- [ ] **Tracking ligero en segundo plano con Win32 nativo**: `GetSystemTimes`, `GlobalMemoryStatusEx` y `GetIfTable2` en vez de `sysinfo` completo para el histórico 1 h / 24 h.
+- [ ] **Zero-copy y caché de procesos**: guardar `Arc<SystemSnapshot>` (sin clonar cientos de `ProcessSample` cada segundo) y cachear metadatos por `(pid, start_time)`.
+- [ ] **Eliminar reconstrucción masiva de `VecModel`**: actualizar filas *in-place* (`set_row_data`) y no regenerar `Path` SVG si el valor no cambió ≥ 0,1 %.
+- [ ] **Escritura atómica de `metrics_history.json`** (`tmp` + `rename`) solo cada 5 min y al cerrar.
+- [ ] **Control de memoria en Slint**: vigilar fugas de `femtovg` al redimensionar y perfilar la RAM en reposo y minimizado (meta: < 30–40 MB en ventana, < 10 MB en bandeja).
+
+## Fase 1 — Mejoras visuales y estética
+
+> Objetivo: que toda la app se sienta pulida, coherente y nativa de Windows 11 tanto en modo oscuro como en modo claro.
+
+- [ ] **Consistencia total en modo claro**: sustituir los widgets nativos que ignoran `Theme.scheme-override` (`LineEdit`, `Button`, `CheckBox`, `ComboBox`) por estilos/componentes alineados con `Theme`.
+- [ ] **Gráficos a ancho completo y más legibles**: asegurar que los `Sparkline` ocupen el 100 % horizontal de la tarjeta en *Rendimiento*, con etiquetas de escala (0 % / 50 % / 100 %), tooltips al pasar el ratón y bordes suaves.
+- [ ] **Iconos reales de procesos y apps** (`SHGetFileInfoW` con caché por ruta y avatar con inicial si no hay icono).
+- [ ] **Estética unificada**: revisar espaciados, jerarquía tipográfica, estados vacíos con ilustración/guía clara, `ConfirmDialog` estilizado y `Toast` con auto-ocultado y animación de entrada/salida.
+- [ ] **Pulido de paneles de hardware**: cuadrícula real de tarjetas en *Rendimiento* (2 columnas) para CPU, Memoria, Disco y GPU (incl. temperaturas y barras sutiles de uso).
+- [ ] **Transiciones suaves** al cambiar de sección, pestaña y modo *Simple / Avanzado*.
+- [ ] **Refinamiento del logo e iconos** en barra de tareas, cabecera y bandeja del sistema (versión oscura/clara del icono si mejora el contraste).
+
+---
+
+## Fase 2 — Seguridad y correcciones pendientes (Auditoría Neon)
 
 - [ ] **Sustituir JSON temporal de `elevation.rs` por *Named Pipe*** (con `GetNamedPipeClientProcessId`) o token efímero en subcarpeta con ACL restrictiva (mitigar TOCTOU antes del UAC).
 - [ ] **No bloquear el hilo de UI en `elevation.rs`**: mover `WaitForSingleObject` a un hilo secundario con estado `busy`.
@@ -64,16 +96,11 @@ Roadmap consolidado a partir de la **auditoría técnica de Neon** y la **invest
   - [ ] Añadir acciones en **Servicios** (Iniciar / Detener / Reiniciar / Tipo de inicio).
   - [ ] Conectar `SharedSampler::set_interval_ms` para aplicar cambios de frecuencia **sin reiniciar**.
 
-## 2. Optimización de CPU y RAM en reposo
+---
 
-- [ ] **Muestreo por capas consciente de la ventana**: comprobar `IsIconic(hwnd)` y `active_page` (`AtomicU8`/`AtomicBool`); pausar `refresh_processes_specifics`, discos y red cuando no estés en *Procesos* / *Rendimiento*.
-- [ ] **Tracking ligero de fondo con Win32 nativo**: `GetSystemTimes`, `GlobalMemoryStatusEx` y `GetIfTable2` en vez de `sysinfo` completo para el histórico 1 h / 24 h.
-- [ ] **Zero-copy**: guardar `Arc<SystemSnapshot>` en lugar de clonar todo el vector de procesos cada segundo.
-- [ ] **Cachear metadatos por `(pid, start_time)`** (`exe_path`, `name_lower`, `is_windows`).
-- [ ] **Actualizar `VecModel` *in-place*** (`set_row_data`) y no regenerar `Path` SVG si el valor no cambió ≥ 0,1 %.
-- [ ] **Escritura atómica (`tmp` + `rename`)** del `metrics_history.json` cada 5 min y al cerrar la app.
+*(Las tareas de optimización de CPU/RAM en reposo de la auditoría de Neon se han integrado en la **Fase 0** para priorizar la estabilidad y eliminar cualquier impacto en el rendimiento del equipo.)*
 
-## 3. Quick Wins pendientes
+## Fase 3 — Quick Wins pendientes
 
 - [ ] **Bandeja del sistema (`SystemTrayIcon`)** con patrón *Drop Window on Tray* (soltar ventana al minimizar para bajar RAM).
 - [ ] **Cachés de apps de terceros**: Discord, Steam (`htmlcache`/shader), Spotify, VS Code, Slack/Teams, npm/pip/Cargo y subcarpetas modernas de Chromium (`Service Worker\CacheStorage`, `GrShaderCache`, `DawnWebGPUCache`).
@@ -83,7 +110,7 @@ Roadmap consolidado a partir de la **auditoría técnica de Neon** y la **invest
 - [ ] **Control completo de Procesos**: finalizar árbol, suspender/reanudar, cambiar prioridad/afinidad y **File Locks** (arrastrar archivo para ver qué proceso lo bloquea).
 - [ ] **Mejoras en Aplicaciones**: mostrar ruta de instalación, tipo de instalador (MSI/Inno/NSIS/Store), detectar **entradas huérfanas** y abrir clave de registro / carpeta.
 
-## 4. Esfuerzo Medio
+## Fase 4 — Esfuerzo Medio
 
 - [ ] **Escáner de residuos tras desinstalar (Leftovers Scanner)** con puntuación de confianza y **cuarentena reversible de 14 días**.
 - [ ] **Soporte `winget`**: listar, actualizar y desinstalar paquetes desde Vigía.
@@ -93,7 +120,7 @@ Roadmap consolidado a partir de la **auditoría técnica de Neon** y la **invest
 - [ ] **Buscador de archivos duplicados** (tamaño → primeros 4 KB → `BLAKE3`/SHA-256) y **Treemap de espacio en disco**.
 - [ ] **Personalización Capa 1 (sin inyección DLL)**: volumen con rueda sobre la barra, auto-ocultado al maximizar, acciones en espacio vacío de la barra y mini-monitor flotante.
 
-## 5. Esfuerzo Grande
+## Fase 5 — Esfuerzo Grande
 
 - [ ] **Monitor avanzado de GPU/NPU**: DXGI/PDH/D3DKMT genérico + `ADLX` (AMD) e `IGCL` (Intel).
 - [ ] **Salud SMART y temperatura de discos** (`IOCTL_STORAGE_QUERY_PROPERTY` / NVMe Log `0x02` cada 30–60 s).
