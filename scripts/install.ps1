@@ -42,7 +42,7 @@ $sizeKb = [int]((Get-Item $exeDst).Length / 1KB)
 Set-ItemProperty -Path $uninstKey -Name "DisplayName" -Value "Vigía"
 Set-ItemProperty -Path $uninstKey -Name "DisplayIcon" -Value "$exeDst,0"
 Set-ItemProperty -Path $uninstKey -Name "Publisher" -Value "Vigía"
-Set-ItemProperty -Path $uninstKey -Name "DisplayVersion" -Value "0.4.0"
+Set-ItemProperty -Path $uninstKey -Name "DisplayVersion" -Value "0.5.0"
 Set-ItemProperty -Path $uninstKey -Name "EstimatedSize" -Value $sizeKb -Type DWord
 Set-ItemProperty -Path $uninstKey -Name "InstallLocation" -Value $installDir
 Set-ItemProperty -Path $uninstKey -Name "UninstallString" -Value "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$uninstDst`""
