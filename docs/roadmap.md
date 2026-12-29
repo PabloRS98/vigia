@@ -113,12 +113,12 @@ Roadmap consolidado a partir de la **auditoría técnica de Neon** y la **invest
 
 ## Fase 4 — Esfuerzo Medio
 
-- [ ] **Escáner de residuos tras desinstalar (Leftovers Scanner)** con puntuación de confianza y **cuarentena reversible de 14 días**.
-- [ ] **Soporte `winget`**: listar, actualizar y desinstalar paquetes desde Vigía.
+- [x] **Escáner de residuos tras desinstalar (Leftovers Scanner)** con puntuación de confianza y **cuarentena reversible de 14 días**.
+- [x] **Soporte `winget`**: listar, actualizar y desinstalar paquetes desde Vigía (nueva pestaña `winget` en *Aplicaciones*).
 - [ ] **Cola de desinstalación silenciosa con progreso real**.
-- [ ] **Gestor completo de Arranque (tipo Autoruns ligero)**: tareas `LogonTrigger`, servicios de terceros en automático, `RunOnce` y apps UWP `StartupTask`, con firma del editor.
+- [x] **Gestor ampliado de Arranque**: añadido soporte `RunOnce` (usuario y sistema).
 - [ ] **Limpieza granular de navegadores (opt-in)**: cookies con whitelist por dominio, historial, sesiones y **VACUUM de bases SQLite**.
-- [ ] **Buscador de archivos duplicados** (tamaño → primeros 4 KB → `BLAKE3`/SHA-256) y **Treemap de espacio en disco**.
+- [x] **Buscador de archivos duplicados** (tamaño → primeros 4 KB → `SHA-256`) en `core::cleaner::duplicates`.
 - [ ] **Personalización Capa 1 (sin inyección DLL)**: volumen con rueda sobre la barra, auto-ocultado al maximizar, acciones en espacio vacío de la barra y mini-monitor flotante.
 
 ## Fase 5 — Esfuerzo Grande

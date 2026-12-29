@@ -10,6 +10,8 @@ pub enum StartupSource {
     HkcuRun,
     HklmRun,
     HklmRun32,
+    HkcuRunOnce,
+    HklmRunOnce,
     UserFolder,
     CommonFolder,
 }
@@ -20,6 +22,8 @@ impl StartupSource {
             Self::HkcuRun => "Registro (Usuario)",
             Self::HklmRun => "Registro (Sistema)",
             Self::HklmRun32 => "Registro (Sistema 32-bit)",
+            Self::HkcuRunOnce => "RunOnce (Usuario)",
+            Self::HklmRunOnce => "RunOnce (Sistema)",
             Self::UserFolder => "Carpeta Inicio (Usuario)",
             Self::CommonFolder => "Carpeta Inicio (Todos)",
         }
@@ -28,17 +32,17 @@ impl StartupSource {
     pub fn requires_admin(self) -> bool {
         matches!(
             self,
-            Self::HklmRun | Self::HklmRun32 | Self::CommonFolder
+            Self::HklmRun | Self::HklmRun32 | Self::HklmRunOnce | Self::CommonFolder
         )
     }
 
     fn approved_subkey(self) -> (HKEY, &'static str) {
         match self {
-            Self::HkcuRun => (
+            Self::HkcuRun | Self::HkcuRunOnce => (
                 HKEY_CURRENT_USER,
                 "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run",
             ),
-            Self::HklmRun => (
+            Self::HklmRun | Self::HklmRunOnce => (
                 HKEY_LOCAL_MACHINE,
                 "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run",
             ),
@@ -103,6 +107,18 @@ pub fn list_startup_items() -> Vec<StartupItem> {
         HKEY_LOCAL_MACHINE,
         "SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Run",
         StartupSource::HklmRun32,
+        &mut items,
+    );
+    read_run_key(
+        HKEY_CURRENT_USER,
+        "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\RunOnce",
+        StartupSource::HkcuRunOnce,
+        &mut items,
+    );
+    read_run_key(
+        HKEY_LOCAL_MACHINE,
+        "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\RunOnce",
+        StartupSource::HklmRunOnce,
         &mut items,
     );
 

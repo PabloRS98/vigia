@@ -2,9 +2,11 @@
 
 use crate::core::admin_task::{AdminAction, AdminRequest};
 use crate::core::apps::bloat::BloatKind;
+use crate::core::apps::leftovers::{quarantine_paths, scan_leftovers};
 use crate::core::apps::store::{StoreApp, list_store_apps, remove_appx_current_user};
 use crate::core::apps::uninstall::build_uninstall_command;
 use crate::core::apps::win32::{Win32App, list_win32_apps};
+use crate::core::apps::winget::{WingetPkg, list_winget_packages, uninstall_winget, upgrade_winget};
 use crate::core::elevation;
 use crate::core::format::format_bytes;
 use crate::{AppRow, AppWindow, AppsState, Nav};
@@ -16,6 +18,7 @@ use std::rc::Rc;
 thread_local! {
     static WIN32: RefCell<Vec<Win32App>> = const { RefCell::new(Vec::new()) };
     static STORE: RefCell<Vec<StoreApp>> = const { RefCell::new(Vec::new()) };
+    static WINGET: RefCell<Vec<WingetPkg>> = const { RefCell::new(Vec::new()) };
     static CHECKED: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
 }
 
@@ -92,6 +95,90 @@ pub fn wire(ui: &AppWindow) {
     });
 
     let weak = ui.as_weak();
+    ui.global::<AppsState>().on_scan_leftovers(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let name = ui.global::<AppsState>().get_selected_name().to_string();
+        if name.is_empty() {
+            return;
+        }
+        let publisher = WIN32.with(|w| {
+            w.borrow()
+                .iter()
+                .find(|a| a.display_name == name)
+                .map(|a| a.publisher.clone())
+                .unwrap_or_default()
+        });
+        let weak_bg = ui.as_weak();
+        std::thread::spawn(move || {
+            let items = scan_leftovers(&name, &publisher);
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(ui) = weak_bg.upgrade() else { return };
+                if items.is_empty() {
+                    crate::app::show_toast(&ui, "info", "No se encontraron carpetas residuales");
+                    return;
+                }
+                let total_bytes: u64 = items.iter().map(|i| i.bytes).sum();
+                let count = items.len();
+                let paths: Vec<_> = items.into_iter().map(|i| i.path).collect();
+                let label = name.clone();
+                crate::app::ask_confirm(
+                    &ui,
+                    "Mover residuos a cuarentena (14 días)",
+                    &format!(
+                        "Se encontraron {count} carpetas residuales de «{label}» ({}). ¿Moverlas a cuarentena reversible?",
+                        format_bytes(total_bytes)
+                    ),
+                    "Mover a cuarentena",
+                    true,
+                    move |ui| match quarantine_paths(&paths, &label) {
+                        Ok(entry) => crate::app::show_toast(
+                            ui,
+                            "success",
+                            &format!(
+                                "{} elementos en cuarentena hasta {}",
+                                entry.items.len(),
+                                entry.expires_at
+                            ),
+                        ),
+                        Err(e) => crate::app::show_toast(ui, "error", &e.to_string()),
+                    },
+                );
+            });
+        });
+    });
+
+    let weak = ui.as_weak();
+    ui.global::<AppsState>().on_upgrade_winget(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let ids: Vec<String> = CHECKED.with(|c| c.borrow().iter().cloned().collect());
+        if ids.is_empty() {
+            return;
+        }
+        ui.global::<AppsState>().set_loading(true);
+        let weak_bg = ui.as_weak();
+        std::thread::spawn(move || {
+            let mut ok = 0usize;
+            for id in &ids {
+                if upgrade_winget(id).is_ok() {
+                    ok += 1;
+                }
+            }
+            let _ = slint::invoke_from_event_loop(move || {
+                CHECKED.with(|c| c.borrow_mut().clear());
+                if let Some(ui) = weak_bg.upgrade() {
+                    ui.global::<AppsState>().set_loading(false);
+                    crate::app::show_toast(
+                        &ui,
+                        "success",
+                        &format!("winget: {ok}/{} paquetes actualizados", ids.len()),
+                    );
+                    refresh(&ui);
+                }
+            });
+        });
+    });
+
+    let weak = ui.as_weak();
     ui.global::<AppsState>().on_toggle_row(move |id, checked| {
         CHECKED.with(|c| {
             let mut set = c.borrow_mut();
@@ -133,7 +220,29 @@ pub fn wire(ui: &AppWindow) {
             return;
         }
 
-        if tab == 1 {
+        if tab == 2 {
+            let ids: Vec<String> = selected.into_iter().collect();
+            let weak_bg = ui.as_weak();
+            std::thread::spawn(move || {
+                let mut ok = 0usize;
+                for id in &ids {
+                    if uninstall_winget(id).is_ok() {
+                        ok += 1;
+                    }
+                }
+                let _ = slint::invoke_from_event_loop(move || {
+                    CHECKED.with(|c| c.borrow_mut().clear());
+                    if let Some(ui) = weak_bg.upgrade() {
+                        crate::app::show_toast(
+                            &ui,
+                            "info",
+                            &format!("winget: {ok}/{} desinstalados", ids.len()),
+                        );
+                        refresh(&ui);
+                    }
+                });
+            });
+        } else if tab == 1 {
             let all_users = ui.global::<AppsState>().get_remove_all_users();
             let names: Vec<String> = selected.into_iter().collect();
             let weak_bg = ui.as_weak();
@@ -223,6 +332,20 @@ pub fn refresh(ui: &AppWindow) {
             }
         });
     });
+
+    // Load winget packages independently so Win32/Store apps appear immediately.
+    let weak_wg = ui.as_weak();
+    std::thread::spawn(move || {
+        let winget = list_winget_packages().unwrap_or_default();
+        let _ = slint::invoke_from_event_loop(move || {
+            WINGET.with(|g| *g.borrow_mut() = winget);
+            if let Some(ui) = weak_wg.upgrade()
+                && ui.global::<AppsState>().get_active_tab() == 2
+            {
+                push_rows(&ui);
+            }
+        });
+    });
 }
 
 pub fn push_rows(ui: &AppWindow) {
@@ -286,6 +409,45 @@ pub fn push_rows(ui: &AppWindow) {
                         is_orphan: a.is_orphan,
                         badge_text: badge_text.into(),
                         badge_kind: badge_kind.into(),
+                        checked: is_chk,
+                    });
+                }
+            });
+        } else if tab == 2 {
+            WINGET.with(|g| {
+                for p in g.borrow().iter() {
+                    if !query.is_empty()
+                        && !p.name.to_lowercase().contains(&query)
+                        && !p.id.to_lowercase().contains(&query)
+                    {
+                        continue;
+                    }
+                    let is_chk = checked.contains(&p.id);
+                    if is_chk {
+                        sel += 1;
+                    }
+                    let has_upd = !p.available.is_empty();
+                    list.push(AppRow {
+                        id: p.id.clone().into(),
+                        name: p.name.clone().into(),
+                        publisher: p.id.clone().into(),
+                        version: p.version.clone().into(),
+                        last_used: if has_upd {
+                            format!("→ {}", p.available).into()
+                        } else {
+                            "Al día".into()
+                        },
+                        size_text: "winget".into(),
+                        installer_type: "winget".into(),
+                        install_location: "".into(),
+                        reg_key_path: "".into(),
+                        is_orphan: false,
+                        badge_text: if has_upd {
+                            "Actualización".into()
+                        } else {
+                            "".into()
+                        },
+                        badge_kind: if has_upd { "optional".into() } else { "none".into() },
                         checked: is_chk,
                     });
                 }

@@ -1,4 +1,5 @@
 pub mod clean;
+pub mod duplicates;
 pub mod glob;
 pub mod large_files;
 pub mod rules;

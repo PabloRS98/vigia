@@ -2,6 +2,7 @@
 
 use crate::core::admin_task::{AdminAction, AdminRequest};
 use crate::core::cleaner::clean::clean_categories;
+use crate::core::cleaner::duplicates::{default_min_bytes, find_duplicates_with_progress};
 use crate::core::cleaner::large_files::scan_large_files_with_progress;
 use crate::core::cleaner::rules::{find_rule, rules};
 use crate::core::cleaner::scan::{ScanEntry, scan_all};
@@ -22,6 +23,7 @@ thread_local! {
     static SCAN: RefCell<Vec<ScanEntry>> = const { RefCell::new(Vec::new()) };
     static CHECKED: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
     static LARGE_CANCEL: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) };
+    static DUP_CANCEL: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) };
     static LARGE_ROOTS: RefCell<Vec<(String, PathBuf)>> = const { RefCell::new(Vec::new()) };
     static DRIVES_MODEL: RefCell<Option<Rc<VecModel<DriveRow>>>> = const { RefCell::new(None) };
     static LARGE_MODEL: RefCell<Option<Rc<VecModel<LargeFileRow>>>> = const { RefCell::new(None) };
@@ -304,6 +306,94 @@ pub fn wire(ui: &AppWindow) {
                             model.set_vec(rows);
                         }
                     });
+                }
+            });
+        });
+    });
+
+    let weak = ui.as_weak();
+    ui.global::<CleanerState>().on_cancel_dups(move || {
+        DUP_CANCEL.with(|c| {
+            if let Some(flag) = c.borrow().as_ref() {
+                flag.store(true, Ordering::Relaxed);
+            }
+        });
+        if let Some(ui) = weak.upgrade() {
+            ui.global::<CleanerState>()
+                .set_dups_progress_text("Cancelando búsqueda de duplicados…".into());
+        }
+    });
+
+    let weak = ui.as_weak();
+    ui.global::<CleanerState>().on_scan_dups(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let cancel = Arc::new(AtomicBool::new(false));
+        DUP_CANCEL.with(|c| *c.borrow_mut() = Some(Arc::clone(&cancel)));
+
+        let st = ui.global::<CleanerState>();
+        st.set_scanning_dups(true);
+        let idx = st.get_selected_root_index() as usize;
+        let (label, root) = LARGE_ROOTS.with(|r| {
+            r.borrow()
+                .get(idx)
+                .cloned()
+                .unwrap_or_else(|| ("C:\\".into(), PathBuf::from("C:\\")))
+        });
+        st.set_dups_progress_text(
+            format!("Buscando duplicados (≥ 1 MB) en {label} ({})…", root.display()).into(),
+        );
+
+        let weak_bg = ui.as_weak();
+        let weak_prog = ui.as_weak();
+        std::thread::spawn(move || {
+            let (groups, scanned, cancelled) = find_duplicates_with_progress(
+                &root,
+                default_min_bytes(),
+                cancel,
+                move |p| {
+                    let msg = format!(
+                        "{} archivos analizados · {} grupos duplicados · {:.1} s",
+                        p.files_scanned, p.groups_found, p.elapsed_secs
+                    );
+                    let w = weak_prog.clone();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = w.upgrade() {
+                            ui.global::<CleanerState>()
+                                .set_dups_progress_text(msg.into());
+                        }
+                    });
+                },
+            );
+            let _ = slint::invoke_from_event_loop(move || {
+                DUP_CANCEL.with(|c| *c.borrow_mut() = None);
+                if let Some(ui) = weak_bg.upgrade() {
+                    let group_count = groups.len();
+                    let mut rows = Vec::new();
+                    for (gi, g) in groups.into_iter().take(100).enumerate() {
+                        for p in g.paths {
+                            let fname = p
+                                .file_name()
+                                .and_then(|s| s.to_str())
+                                .unwrap_or("")
+                                .to_string();
+                            rows.push(LargeFileRow {
+                                name: format!("[Grupo {}] {fname}", gi + 1).into(),
+                                path: p.to_string_lossy().to_string().into(),
+                                size_text: format_bytes(g.bytes_each).into(),
+                            });
+                        }
+                    }
+                    let st = ui.global::<CleanerState>();
+                    st.set_scanning_dups(false);
+                    st.set_dups_progress_text(
+                        if cancelled {
+                            format!("Cancelado ({scanned} archivos, {group_count} grupos)")
+                        } else {
+                            format!("Completado: {scanned} archivos analizados · {group_count} grupos duplicados")
+                        }
+                        .into(),
+                    );
+                    st.set_dup_files(ModelRc::from(Rc::new(VecModel::from(rows))));
                 }
             });
         });

@@ -23,11 +23,12 @@ export struct AppRow {
 }
 
 export global AppsState {
-    in-out property <int> active-tab: 0; // 0=win32, 1=store
+    in-out property <int> active-tab: 0; // 0=win32, 1=store, 2=winget
     in-out property <bool> loading: false;
     in-out property <bool> silent-mode: true;
     in-out property <bool> remove-all-users: false;
     in-out property <int> selected-count: 0;
+    in-out property <string> status-text: "";
     in-out property <string> selected-id: "";
     in-out property <string> selected-name: "";
     in-out property <string> selected-location: "";
@@ -41,6 +42,8 @@ export global AppsState {
     callback refresh();
     callback toggle-row(string, bool);
     callback select-app(string, string, string, string);
+    callback scan-leftovers();
+    callback upgrade-winget();
     callback open-folder();
     callback open-reg-key();
     callback toggle-silent(bool);
@@ -126,6 +129,11 @@ export component AppsPage inherits VerticalLayout {
                 active: AppsState.active-tab == 1;
                 clicked => { AppsState.switch-tab(1); }
             }
+            AppsTab {
+                label: @tr("winget");
+                active: AppsState.active-tab == 2;
+                clicked => { AppsState.switch-tab(2); }
+            }
         }
 
         HorizontalLayout {
@@ -141,6 +149,11 @@ export component AppsPage inherits VerticalLayout {
             if AppsState.active-tab == 1 : VButton {
                 text: @tr("Seleccionar bloatware");
                 clicked => { AppsState.select-bloatware(); }
+            }
+            if AppsState.active-tab == 2 : VButton {
+                text: @tr("Actualizar seleccionadas");
+                enabled: AppsState.selected-count > 0 && !AppsState.loading;
+                clicked => { AppsState.upgrade-winget(); }
             }
             VButton {
                 text: @tr("Actualizar");
@@ -346,6 +359,14 @@ export component AppsPage inherits VerticalLayout {
             HorizontalLayout {
                 spacing: 8px;
                 alignment: center;
+                VerticalLayout {
+                    alignment: center;
+                    VButton {
+                        text: @tr("Buscar residuos");
+                        enabled: AppsState.selected-name != "";
+                        clicked => { AppsState.scan-leftovers(); }
+                    }
+                }
                 VerticalLayout {
                     alignment: center;
                     VButton {
