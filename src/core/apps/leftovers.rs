@@ -34,25 +34,40 @@ pub fn quarantine_dir() -> PathBuf {
     Settings::data_dir().join("quarantine")
 }
 
-/// Computes a confidence score (0..=100) for a folder name matching an app name/publisher.
-pub fn score_folder_match(folder_name: &str, app_name: &str, publisher: &str) -> u8 {
+const VENDOR_BLOCKLIST: &[&str] = &[
+    "microsoft",
+    "windows",
+    "google",
+    "adobe",
+    "apple",
+    "nvidia",
+    "intel",
+    "amd",
+    "mozilla",
+    "valve",
+    "steam",
+    "common",
+    "system",
+    "programs",
+];
+
+/// Computes a conservative confidence score (0..=100) for a folder matching an app name.
+/// Never matches short prefixes of the app name or bare vendor names to avoid false positives.
+pub fn score_folder_match(folder_name: &str, app_name: &str, _publisher: &str) -> u8 {
     let f = normalize_token(folder_name);
     let a = normalize_token(app_name);
-    let p = normalize_token(publisher);
-    if f.len() < 3 {
+    if f.len() < 4 || a.len() < 4 {
         return 0;
     }
-    if !a.is_empty() && a.len() >= 3 && f == a {
+    if VENDOR_BLOCKLIST.contains(&f.as_str()) {
+        return 0;
+    }
+    if f == a {
         return 95;
     }
-    if !a.is_empty() && a.len() >= 4 && (f.starts_with(&a) || a.starts_with(&f)) {
+    // Only match when the folder name starts with the full app name (e.g. "DiscordPTB" for "Discord").
+    if a.len() >= 5 && f.starts_with(&a) {
         return 80;
-    }
-    if !a.is_empty() && a.len() >= 5 && f.contains(&a) {
-        return 68;
-    }
-    if !p.is_empty() && p.len() >= 4 && f == p {
-        return 55;
     }
     0
 }
@@ -149,6 +164,11 @@ pub fn quarantine_paths(paths: &[PathBuf], label: &str) -> Result<QuarantineEntr
         }
     }
 
+    if items.is_empty() {
+        let _ = std::fs::remove_dir_all(&entry_dir);
+        anyhow::bail!("No se pudo mover ningún elemento a cuarentena (puede requerir permisos o estar en otro disco)");
+    }
+
     let entry = QuarantineEntry {
         id: id.clone(),
         label: label.to_string(),
@@ -159,6 +179,11 @@ pub fn quarantine_paths(paths: &[PathBuf], label: &str) -> Result<QuarantineEntr
     let manifest = entry_dir.join("manifest.json");
     std::fs::write(manifest, serde_json::to_string_pretty(&entry)?)?;
     Ok(entry)
+}
+
+fn is_single_normal_segment(s: &str) -> bool {
+    let mut comps = Path::new(s).components();
+    matches!(comps.next(), Some(std::path::Component::Normal(_))) && comps.next().is_none()
 }
 
 #[allow(dead_code)]
@@ -181,12 +206,20 @@ pub fn list_quarantine() -> Vec<QuarantineEntry> {
 
 #[allow(dead_code)]
 pub fn restore_quarantine(id: &str) -> Result<usize> {
+    if !is_single_normal_segment(id) {
+        anyhow::bail!("ID de cuarentena no válido");
+    }
     let entry_dir = quarantine_dir().join(id);
     let manifest = entry_dir.join("manifest.json");
     let raw = std::fs::read_to_string(&manifest).context("Manifiesto de cuarentena no encontrado")?;
     let entry: QuarantineEntry = serde_json::from_str(&raw)?;
     let mut restored = 0usize;
+    let mut failed = 0usize;
     for item in &entry.items {
+        if !is_single_normal_segment(&item.stored_name) {
+            failed += 1;
+            continue;
+        }
         let src = entry_dir.join(&item.stored_name);
         let dst = PathBuf::from(&item.original_path);
         if src.exists() && !dst.exists() {
@@ -195,10 +228,17 @@ pub fn restore_quarantine(id: &str) -> Result<usize> {
             }
             if std::fs::rename(&src, &dst).is_ok() {
                 restored += 1;
+            } else {
+                failed += 1;
             }
+        } else {
+            failed += 1;
         }
     }
-    let _ = std::fs::remove_dir_all(&entry_dir);
+    // Only remove quarantine directory if every item was successfully restored.
+    if failed == 0 {
+        let _ = std::fs::remove_dir_all(&entry_dir);
+    }
     Ok(restored)
 }
 

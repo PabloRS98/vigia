@@ -72,8 +72,12 @@ pub fn uninstall_winget(id: &str) -> Result<()> {
 }
 
 /// Parses a column-aligned `winget list` table using the header separator line (`---`).
+/// Strips `\r` spinner prefixes and converts UTF-8 byte offsets to char indices.
 pub fn parse_winget_table(output: &str) -> Vec<WingetPkg> {
-    let lines: Vec<&str> = output.lines().collect();
+    let lines: Vec<&str> = output
+        .lines()
+        .map(|l| l.rsplit('\r').next().unwrap_or(l))
+        .collect();
     let Some(sep_idx) = lines.iter().position(|l| l.starts_with("---")) else {
         return Vec::new();
     };
@@ -81,9 +85,13 @@ pub fn parse_winget_table(output: &str) -> Vec<WingetPkg> {
         return Vec::new();
     }
     let header = lines[sep_idx - 1];
-    let id_col = header.find("Id").unwrap_or(0);
-    let ver_col = header.find("Version").or_else(|| header.find("Versión")).unwrap_or(0);
-    let avail_col = header.find("Available").or_else(|| header.find("Disponible"));
+    let char_pos = |needle: &str| -> Option<usize> {
+        header.find(needle).map(|b| header[..b].chars().count())
+    };
+    let id_col = char_pos("Id").unwrap_or(0);
+    let ver_col = char_pos("Version").or_else(|| char_pos("Versión")).unwrap_or(0);
+    let avail_col = char_pos("Available").or_else(|| char_pos("Disponible"));
+    let src_col = char_pos("Source").or_else(|| char_pos("Origen"));
     if id_col == 0 || ver_col <= id_col {
         return Vec::new();
     }
@@ -93,8 +101,8 @@ pub fn parse_winget_table(output: &str) -> Vec<WingetPkg> {
         if line.trim().is_empty() || line.chars().count() < ver_col {
             continue;
         }
+        let chars: Vec<char> = line.chars().collect();
         let slice = |start: usize, end: Option<usize>| -> String {
-            let chars: Vec<char> = line.chars().collect();
             if start >= chars.len() {
                 return String::new();
             }
@@ -105,16 +113,10 @@ pub fn parse_winget_table(output: &str) -> Vec<WingetPkg> {
         let id = slice(id_col, Some(ver_col));
         let (version, available) = if let Some(ac) = avail_col {
             let v = slice(ver_col, Some(ac));
-            let rest = slice(ac, None);
-            let av = rest.split_whitespace().next().unwrap_or("").to_string();
-            let av = if av.eq_ignore_ascii_case("winget") {
-                String::new()
-            } else {
-                av
-            };
+            let av = slice(ac, src_col);
             (v, av)
         } else {
-            (slice(ver_col, None).split_whitespace().next().unwrap_or("").to_string(), String::new())
+            (slice(ver_col, src_col), String::new())
         };
         if !name.is_empty() && !id.is_empty() {
             out.push(WingetPkg {
@@ -139,12 +141,26 @@ Name           Id                  Version  Available Source
 -------------------------------------------------------------
 7-Zip 24.08    7zip.7zip           24.08    24.09     winget
 Git            Git.Git             2.47.0             winget
+StoreApp       XP89DCGQ3K6VLD      1.0.0              msstore
 ";
         let pkgs = parse_winget_table(sample);
-        assert_eq!(pkgs.len(), 2);
+        assert_eq!(pkgs.len(), 3);
         assert_eq!(pkgs[0].id, "7zip.7zip");
         assert_eq!(pkgs[0].available, "24.09");
         assert_eq!(pkgs[1].id, "Git.Git");
         assert_eq!(pkgs[1].available, "");
+        assert_eq!(pkgs[2].available, "");
+    }
+
+    #[test]
+    fn winget_table_parser_spanish_utf8() {
+        let sample = "\
+Nombre         Id                  Versión  Disponible Origen
+--------------------------------------------------------------
+7-Zip 24.08    7zip.7zip           24.08    24.09      winget
+";
+        let pkgs = parse_winget_table(sample);
+        assert_eq!(pkgs.len(), 1);
+        assert_eq!(pkgs[0].available, "24.09");
     }
 }

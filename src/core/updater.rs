@@ -67,10 +67,25 @@ pub fn is_newer(current: &str, latest: &str) -> bool {
         std::cmp::Ordering::Less => false,
         std::cmp::Ordering::Equal => match (cpre, lpre) {
             (Some(_), None) => true,
-            (Some(c), Some(l)) => l > c,
+            (Some(c), Some(l)) => compare_prerelease(&l, &c) == std::cmp::Ordering::Greater,
             _ => false,
         },
     }
+}
+
+fn compare_prerelease(a: &str, b: &str) -> std::cmp::Ordering {
+    for (pa, pb) in a.split('.').zip(b.split('.')) {
+        let ord = match (pa.parse::<u64>(), pb.parse::<u64>()) {
+            (Ok(na), Ok(nb)) => na.cmp(&nb),
+            (Ok(_), Err(_)) => std::cmp::Ordering::Less,
+            (Err(_), Ok(_)) => std::cmp::Ordering::Greater,
+            (Err(_), Err(_)) => pa.cmp(pb),
+        };
+        if ord != std::cmp::Ordering::Equal {
+            return ord;
+        }
+    }
+    a.split('.').count().cmp(&b.split('.').count())
 }
 
 /// Parses a `SHA256SUMS.txt` body and returns the expected lowercase hex digest for `asset_name`.
@@ -195,8 +210,7 @@ pub fn check_for_update(current_version: &str) -> Result<Option<UpdateInfo>> {
 }
 
 fn is_allowed_github_url(url: &str) -> bool {
-    url.starts_with("https://github.com/PabloRS98/vigia/")
-        || url.starts_with("https://objects.githubusercontent.com/")
+    url.starts_with("https://github.com/PabloRS98/vigia/releases/download/")
 }
 
 /// Downloads the new executable, verifies SHA-256 when available, swaps it in place,
@@ -250,40 +264,47 @@ pub fn download_and_install(info: &UpdateInfo) -> Result<bool> {
         anyhow::bail!("Error al descargar el ejecutable actualizado");
     }
 
-    // Verify SHA-256 checksum if the release publishes SHA256SUMS(.txt).
-    if let Some(sum_url) = info.sha256_url.as_deref()
-        && is_allowed_github_url(sum_url)
-    {
-        let sum_out = run_hidden(
-            "curl.exe",
-            &[
-                "-fsSL",
-                "--proto",
-                "=https",
-                "--tlsv1.2",
-                "--connect-timeout",
-                "10",
-                "--max-time",
-                "20",
-                "-H",
-                "User-Agent: vigia-updater",
-                sum_url,
-            ],
+    // Fail-closed SHA-256 verification when SHA256SUMS(.txt) is published.
+    let Some(sum_url) = info.sha256_url.as_deref() else {
+        let _ = std::fs::remove_file(&new_path);
+        anyhow::bail!("La release no incluye SHA256SUMS.txt; descarga manualmente desde GitHub.");
+    };
+    if !is_allowed_github_url(sum_url) {
+        let _ = std::fs::remove_file(&new_path);
+        anyhow::bail!("URL de SHA256SUMS no permitida.");
+    }
+    let sum_res = run_hidden(
+        "curl.exe",
+        &[
+            "-fsSL",
+            "--proto",
+            "=https",
+            "--tlsv1.2",
+            "--connect-timeout",
+            "10",
+            "--max-time",
+            "20",
+            "-H",
+            "User-Agent: vigia-updater",
+            sum_url,
+        ],
+    )
+    .context("No se pudo descargar SHA256SUMS.txt")?;
+    if !sum_res.status.success() {
+        let _ = std::fs::remove_file(&new_path);
+        anyhow::bail!("No se pudo verificar la integridad SHA-256 de la descarga.");
+    }
+    let body = String::from_utf8_lossy(&sum_res.stdout);
+    let Some(expected) = parse_sha256sums_line(&body, &info.asset_name) else {
+        let _ = std::fs::remove_file(&new_path);
+        anyhow::bail!("SHA256SUMS.txt no contiene el hash del ejecutable.");
+    };
+    let actual = sha256_file(&new_path)?;
+    if actual != expected {
+        let _ = std::fs::remove_file(&new_path);
+        anyhow::bail!(
+            "La verificación SHA-256 de la descarga no coincide (posible archivo corrupto)"
         );
-        if let Ok(sum_res) = sum_out
-            && sum_res.status.success()
-        {
-            let body = String::from_utf8_lossy(&sum_res.stdout);
-            if let Some(expected) = parse_sha256sums_line(&body, &info.asset_name) {
-                let actual = sha256_file(&new_path)?;
-                if actual != expected {
-                    let _ = std::fs::remove_file(&new_path);
-                    anyhow::bail!(
-                        "La verificación SHA-256 de la descarga no coincide (posible archivo corrupto)"
-                    );
-                }
-            }
-        }
     }
 
     // Rename running executable out of the way, then move new executable into place.
@@ -322,6 +343,7 @@ mod tests {
         assert!(is_newer("0.1.9", "0.2.0"));
         assert!(is_newer("0.9.9", "1.0.0"));
         assert!(is_newer("1.0.0-rc.1", "1.0.0"));
+        assert!(is_newer("1.0.0-rc.2", "1.0.0-rc.10"));
         assert!(is_newer("1.0.0-alpha.1", "1.0.0-beta.1"));
         assert!(!is_newer("1.0.0", "1.0.0-rc.1"));
         assert!(!is_newer("0.1.0", "v0.1.0"));

@@ -149,6 +149,14 @@ fn is_excluded(path: &Path, exclusions: &[String]) -> bool {
     exclusions.iter().any(|ex| low.contains(ex))
 }
 
+fn is_reparse_point(path: &Path) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+    std::fs::symlink_metadata(path)
+        .map(|m| m.file_type().is_symlink() || (m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+        .unwrap_or(false)
+}
+
 fn clean_patterns(rule: &CleanRule) -> CleanSummary {
     let mut s = CleanSummary::default();
     let exclusions = load_exclusions();
@@ -156,7 +164,7 @@ fn clean_patterns(rule: &CleanRule) -> CleanSummary {
         for target in expand_pattern(pat) {
             match target {
                 CleanTarget::File(f) => {
-                    if is_excluded(&f, &exclusions) {
+                    if is_excluded(&f, &exclusions) || is_reparse_point(&f) {
                         s.skipped += 1;
                         continue;
                     }
@@ -166,6 +174,10 @@ fn clean_patterns(rule: &CleanRule) -> CleanSummary {
                     s.skipped += sub.skipped;
                 }
                 CleanTarget::DirTree(root) => {
+                    if is_reparse_point(&root) {
+                        s.skipped += 1;
+                        continue;
+                    }
                     let sub = clean_dir_tree_with_exclusions(&root, rule.min_age_hours, &exclusions);
                     s.bytes_freed += sub.bytes_freed;
                     s.files_removed += sub.files_removed;

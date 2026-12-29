@@ -97,10 +97,14 @@ pub fn kill_process_tree(root_pid: u32, all: &[ProcessSample]) -> Result<()> {
         }
         idx += 1;
     }
+    let mut root_res = Ok(());
     for pid in to_kill.into_iter().rev() {
-        let _ = kill_process(pid);
+        let r = kill_process(pid);
+        if pid == root_pid {
+            root_res = r;
+        }
     }
-    Ok(())
+    root_res
 }
 
 /// Snapshots PID/parent relationships and terminates `root_pid` and all its descendants.
@@ -152,6 +156,9 @@ const PROCESS_SUSPEND_RESUME: u32 = 0x0800;
 /// Suspends all threads in the target process using `NtSuspendProcess`.
 pub fn suspend_process(pid: u32) -> Result<()> {
     use windows::Win32::System::Threading::PROCESS_ACCESS_RIGHTS;
+    if pid == std::process::id() {
+        anyhow::bail!("No puedes suspender el propio proceso de Vigía");
+    }
     unsafe {
         let handle = OpenProcess(PROCESS_ACCESS_RIGHTS(PROCESS_SUSPEND_RESUME), false, pid)
             .context("Acceso denegado o proceso inexistente")?;
@@ -212,7 +219,8 @@ pub struct FileLockInfo {
 #[derive(Clone, Copy)]
 struct RmUniqueProcess {
     dw_process_id: u32,
-    process_start_time: u64,
+    /// Matches Win32 FILETIME (two u32s, 4-byte aligned — total struct size 12 bytes).
+    process_start_time: [u32; 2],
 }
 
 #[repr(C)]
@@ -296,17 +304,24 @@ pub fn find_file_locks(path: &std::path::Path) -> Result<Vec<FileLockInfo>> {
             if rc != ERROR_MORE_DATA {
                 anyhow::bail!("Error consultando bloqueos de archivo (error {rc})");
             }
-            let mut infos: Vec<RmProcessInfo> = vec![std::mem::zeroed(); needed as usize];
-            count = needed;
-            let rc = RmGetList(
-                session_handle,
-                &mut needed,
-                &mut count,
-                infos.as_mut_ptr(),
-                &mut reasons,
-            );
-            if rc != 0 {
-                anyhow::bail!("Error leyendo la lista de bloqueos (error {rc})");
+            let mut infos: Vec<RmProcessInfo>;
+            let mut count: u32;
+            loop {
+                infos = vec![std::mem::zeroed(); needed as usize];
+                count = needed;
+                let rc = RmGetList(
+                    session_handle,
+                    &mut needed,
+                    &mut count,
+                    infos.as_mut_ptr(),
+                    &mut reasons,
+                );
+                if rc == 0 {
+                    break;
+                }
+                if rc != ERROR_MORE_DATA {
+                    anyhow::bail!("Error leyendo la lista de bloqueos (error {rc})");
+                }
             }
             let mut out = Vec::with_capacity(count as usize);
             for info in infos.into_iter().take(count as usize) {

@@ -247,7 +247,11 @@ pub fn wire(ui: &AppWindow) {
     ui.global::<CleanerState>().on_scan_large(move || {
         let Some(ui) = weak.upgrade() else { return };
         let cancel = Arc::new(AtomicBool::new(false));
-        LARGE_CANCEL.with(|c| *c.borrow_mut() = Some(Arc::clone(&cancel)));
+        LARGE_CANCEL.with(|c| {
+            if let Some(prev) = c.borrow_mut().replace(Arc::clone(&cancel)) {
+                prev.store(true, Ordering::Relaxed);
+            }
+        });
 
         let st = ui.global::<CleanerState>();
         st.set_scanning_large(true);
@@ -328,7 +332,11 @@ pub fn wire(ui: &AppWindow) {
     ui.global::<CleanerState>().on_scan_dups(move || {
         let Some(ui) = weak.upgrade() else { return };
         let cancel = Arc::new(AtomicBool::new(false));
-        DUP_CANCEL.with(|c| *c.borrow_mut() = Some(Arc::clone(&cancel)));
+        DUP_CANCEL.with(|c| {
+            if let Some(prev) = c.borrow_mut().replace(Arc::clone(&cancel)) {
+                prev.store(true, Ordering::Relaxed);
+            }
+        });
 
         let st = ui.global::<CleanerState>();
         st.set_scanning_dups(true);

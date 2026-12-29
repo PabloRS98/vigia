@@ -88,7 +88,10 @@ where
             }
             let mut by_full: HashMap<[u8; 32], Vec<PathBuf>> = HashMap::new();
             for p in candidates {
-                if let Ok(h) = hash_full(&p) {
+                if cancel.load(Ordering::Relaxed) {
+                    return (groups, scanned, true);
+                }
+                if let Ok(h) = hash_full(&p, &cancel) {
                     by_full.entry(h).or_default().push(p);
                 }
             }
@@ -125,11 +128,17 @@ fn hash_prefix(path: &Path) -> std::io::Result<[u8; 32]> {
     Ok(digest.into())
 }
 
-fn hash_full(path: &Path) -> std::io::Result<[u8; 32]> {
+fn hash_full(path: &Path, cancel: &AtomicBool) -> std::io::Result<[u8; 32]> {
     let mut file = std::fs::File::open(path)?;
     let mut hasher = Sha256::new();
-    let mut buf = [0u8; 16384];
+    let mut buf = [0u8; 65536];
     loop {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::Interrupted,
+                "cancelled",
+            ));
+        }
         let n = file.read(&mut buf)?;
         if n == 0 {
             break;

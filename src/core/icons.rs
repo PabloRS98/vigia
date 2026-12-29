@@ -90,6 +90,9 @@ unsafe fn hicon_to_image(hicon: windows::Win32::UI::WindowsAndMessaging::HICON) 
             };
             let mut bgra = vec![0u8; w * h * 4];
             let hdc = GetDC(None);
+            if hdc.is_invalid() {
+                return None;
+            }
             let lines = GetDIBits(
                 hdc,
                 info.hbmColor,

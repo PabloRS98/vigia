@@ -127,7 +127,13 @@ fn execute_one(action: &AdminAction) -> ActionResult {
                 "auto" => "auto",
                 "manual" | "demand" => "demand",
                 "disabled" => "disabled",
-                other => other,
+                other => {
+                    return ActionResult {
+                        ok: false,
+                        message: format!("Modo de inicio no permitido: {other}"),
+                        details: None,
+                    };
+                }
             };
             let arg = format!("start={mode}");
             match run_hidden("sc.exe", &["config", name, &arg]) {
@@ -504,18 +510,37 @@ pub fn split_command_line(cmd: &str) -> Vec<String> {
     parts
 }
 
-/// Returns true only if `path` is safe to delete (not a symlink/junction or protected OS/user root).
+/// Returns true only if `path` is safe to delete (no `..`, no symlinks/junctions on path or ancestors,
+/// and never a protected OS/user root derived from environment variables).
 pub fn is_safe_delete_path(path: &Path) -> bool {
-    if let Ok(meta) = std::fs::symlink_metadata(path)
-        && (meta.file_type().is_symlink() || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+    let raw = path.to_string_lossy();
+    if raw.starts_with("\\\\?\\") || raw.starts_with("\\\\.\\") {
+        return false;
+    }
+    if path
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
     {
         return false;
+    }
+    // Verify neither target nor any existing ancestor is a symlink / reparse point.
+    let mut cur = path;
+    loop {
+        if let Ok(meta) = std::fs::symlink_metadata(cur)
+            && (meta.file_type().is_symlink()
+                || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+        {
+            return false;
+        }
+        match cur.parent() {
+            Some(p) if p != cur => cur = p,
+            _ => break,
+        }
     }
     if path.components().count() <= 2 {
         return false;
     }
-    let norm = path
-        .to_string_lossy()
+    let norm = raw
         .replace('/', "\\")
         .trim_end_matches('\\')
         .to_ascii_lowercase();
@@ -525,26 +550,27 @@ pub fn is_safe_delete_path(path: &Path) -> bool {
     {
         return false;
     }
-    let sys_root = std::env::var("SystemRoot")
-        .unwrap_or_else(|_| "C:\\Windows".into())
-        .trim_end_matches('\\')
-        .to_ascii_lowercase();
-    let user_prof = std::env::var("USERPROFILE")
-        .unwrap_or_default()
-        .trim_end_matches('\\')
-        .to_ascii_lowercase();
-    let mut protected = vec![
-        sys_root.clone(),
-        format!("{sys_root}\\system32"),
-        format!("{sys_root}\\syswow64"),
-        "c:\\program files".to_string(),
-        "c:\\program files (x86)".to_string(),
-        "c:\\programdata".to_string(),
-    ];
-    if !user_prof.is_empty() {
-        protected.push(user_prof.clone());
-        protected.push(format!("{user_prof}\\documents"));
-        protected.push(format!("{user_prof}\\desktop"));
+    let mut protected = Vec::new();
+    for var in [
+        "SystemRoot",
+        "ProgramFiles",
+        "ProgramFiles(x86)",
+        "ProgramData",
+        "USERPROFILE",
+    ] {
+        if let Ok(v) = std::env::var(var) {
+            let low = v.trim_end_matches('\\').to_ascii_lowercase();
+            if !low.is_empty() {
+                if var == "SystemRoot" {
+                    protected.push(format!("{low}\\system32"));
+                    protected.push(format!("{low}\\syswow64"));
+                } else if var == "USERPROFILE" {
+                    protected.push(format!("{low}\\documents"));
+                    protected.push(format!("{low}\\desktop"));
+                }
+                protected.push(low);
+            }
+        }
     }
     for prot in &protected {
         if norm == *prot || prot.starts_with(&format!("{norm}\\")) {
@@ -556,11 +582,28 @@ pub fn is_safe_delete_path(path: &Path) -> bool {
 
 /// Entry point when invoked with `--admin-task <request.json>`.
 pub fn run_from_file(path: &Path) -> anyhow::Result<()> {
+    use std::io::Write;
+    if path
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        anyhow::bail!("Ruta de tarea elevada no válida");
+    }
+    if let Ok(meta) = std::fs::symlink_metadata(path)
+        && (meta.file_type().is_symlink()
+            || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+    {
+        anyhow::bail!("El archivo de tarea es un enlace simbólico");
+    }
     let raw = std::fs::read_to_string(path)?;
     let req: AdminRequest = serde_json::from_str(&raw)?;
     let resp = execute_request(&req);
     let result_path = path.with_extension("result.json");
-    std::fs::write(result_path, serde_json::to_string_pretty(&resp)?)?;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&result_path)?;
+    file.write_all(serde_json::to_string_pretty(&resp)?.as_bytes())?;
     Ok(())
 }
 

@@ -222,10 +222,20 @@ pub fn wire(ui: &AppWindow) {
 
         if tab == 2 {
             let ids: Vec<String> = selected.into_iter().collect();
+            let total = ids.len();
+            ui.global::<AppsState>()
+                .set_status_text(format!("Desinstalando 0 / {total} paquetes winget…").into());
             let weak_bg = ui.as_weak();
             std::thread::spawn(move || {
                 let mut ok = 0usize;
-                for id in &ids {
+                for (i, id) in ids.iter().enumerate() {
+                    let msg = format!("Desinstalando {} / {total}: {id}…", i + 1);
+                    let w = weak_bg.clone();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = w.upgrade() {
+                            ui.global::<AppsState>().set_status_text(msg.into());
+                        }
+                    });
                     if uninstall_winget(id).is_ok() {
                         ok += 1;
                     }
@@ -233,10 +243,11 @@ pub fn wire(ui: &AppWindow) {
                 let _ = slint::invoke_from_event_loop(move || {
                     CHECKED.with(|c| c.borrow_mut().clear());
                     if let Some(ui) = weak_bg.upgrade() {
+                        ui.global::<AppsState>().set_status_text("".into());
                         crate::app::show_toast(
                             &ui,
                             "info",
-                            &format!("winget: {ok}/{} desinstalados", ids.len()),
+                            &format!("winget: {ok}/{total} desinstalados"),
                         );
                         refresh(&ui);
                     }
@@ -278,37 +289,55 @@ pub fn wire(ui: &AppWindow) {
                 });
             });
         } else {
-            let cmds: Vec<String> = WIN32.with(|w| {
+            let queue: Vec<(String, String)> = WIN32.with(|w| {
                 w.borrow()
                     .iter()
                     .filter(|a| selected.contains(&a.id))
                     .map(|a| {
-                        build_uninstall_command(
-                            &a.uninstall_string,
-                            &a.quiet_uninstall_string,
-                            a.is_inno,
-                            silent,
+                        (
+                            a.display_name.clone(),
+                            build_uninstall_command(
+                                &a.uninstall_string,
+                                &a.quiet_uninstall_string,
+                                a.is_inno,
+                                silent,
+                            ),
                         )
                     })
                     .collect()
             });
+            let total = queue.len();
+            ui.global::<AppsState>()
+                .set_status_text(format!("Preparando cola: {total} programas…").into());
             let weak_bg = ui.as_weak();
             std::thread::spawn(move || {
-                let req = AdminRequest {
-                    actions: vec![AdminAction::UninstallWin32 { cmds }],
-                };
-                let msg = match elevation::run_elevated(&req) {
-                    Ok(r) => r
-                        .results
-                        .first()
-                        .map(|x| x.message.clone())
-                        .unwrap_or_else(|| "Desinstalación completada".into()),
-                    Err(e) => e.to_string(),
-                };
+                let mut ok = 0usize;
+                for (i, (name, cmd)) in queue.into_iter().enumerate() {
+                    let msg = format!("Desinstalando {} / {total}: {name}…", i + 1);
+                    let w = weak_bg.clone();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = w.upgrade() {
+                            ui.global::<AppsState>().set_status_text(msg.into());
+                        }
+                    });
+                    let req = AdminRequest {
+                        actions: vec![AdminAction::UninstallWin32 { cmds: vec![cmd] }],
+                    };
+                    if let Ok(r) = elevation::run_elevated(&req)
+                        && r.results.first().map(|x| x.ok).unwrap_or(false)
+                    {
+                        ok += 1;
+                    }
+                }
                 let _ = slint::invoke_from_event_loop(move || {
                     CHECKED.with(|c| c.borrow_mut().clear());
                     if let Some(ui) = weak_bg.upgrade() {
-                        crate::app::show_toast(&ui, "info", &msg);
+                        ui.global::<AppsState>().set_status_text("".into());
+                        crate::app::show_toast(
+                            &ui,
+                            "info",
+                            &format!("Cola finalizada: {ok} / {total} desinstalados"),
+                        );
                         refresh(&ui);
                     }
                 });

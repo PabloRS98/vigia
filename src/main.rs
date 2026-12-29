@@ -345,12 +345,12 @@ fn restore_window(ui: &AppWindow) {
 
 fn is_window_minimized(ui: &AppWindow) -> bool {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    use windows::Win32::UI::WindowsAndMessaging::IsIconic;
+    use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindowVisible};
     if let Ok(handle) = ui.window().window_handle().window_handle()
         && let RawWindowHandle::Win32(win32) = handle.as_raw()
     {
         let hwnd = HWND(win32.hwnd.get() as *mut _);
-        return unsafe { IsIconic(hwnd).as_bool() };
+        return unsafe { !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() };
     }
     false
 }
