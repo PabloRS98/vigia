@@ -24,8 +24,10 @@ fn main() {
 
     // Elevated helper mode: execute JSON task file and exit without UI.
     if let Some(pos) = args.iter().position(|a| a == "--admin-task") {
-        if let Some(path) = args.get(pos + 1) {
-            let _ = core::admin_task::run_from_file(&PathBuf::from(path));
+        if let Some(path) = args.get(pos + 1)
+            && let Err(e) = core::admin_task::run_from_file(&PathBuf::from(path))
+        {
+            core::logging::log_line("ERROR", &format!("--admin-task failed ({path}): {e}"));
         }
         return;
     }

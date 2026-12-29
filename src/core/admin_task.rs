@@ -282,21 +282,70 @@ fn execute_one(action: &AdminAction) -> ActionResult {
         }
         AdminAction::UninstallWin32 { cmds } => {
             let mut ok_count = 0usize;
+            let mut errors: Vec<String> = Vec::new();
+            let mut reboot_needed = false;
             for cmd in cmds {
                 let parts = split_command_line(cmd);
                 let Some(exe) = parts.first() else {
+                    errors.push("Comando de desinstalación vacío".into());
                     continue;
                 };
+                if (exe.contains('\\') || exe.contains('/')) && !Path::new(exe).exists() {
+                    let msg = format!("No se encontró el desinstalador: {exe}");
+                    crate::core::logging::log_line("ERROR", &msg);
+                    errors.push(msg);
+                    continue;
+                }
                 let args: Vec<&str> = parts[1..].iter().map(|s| s.as_str()).collect();
-                let res = run_hidden(exe, &args);
-                if matches!(res, Ok(out) if out.status.success()) {
-                    ok_count += 1;
+                match run_hidden(exe, &args) {
+                    Ok(out) => {
+                        let code = out.status.code().unwrap_or(-1);
+                        if out.status.success() || code == 3010 || code == 1641 {
+                            ok_count += 1;
+                            if code == 3010 || code == 1641 {
+                                reboot_needed = true;
+                            }
+                        } else {
+                            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                            let msg = if stderr.is_empty() {
+                                format!("El desinstalador terminó con código {code}")
+                            } else {
+                                format!("Código {code}: {stderr}")
+                            };
+                            crate::core::logging::log_line(
+                                "ERROR",
+                                &format!("UninstallWin32 failed ({exe}): {msg}"),
+                            );
+                            errors.push(msg);
+                        }
+                    }
+                    Err(e) => {
+                        let msg = format!("No se pudo ejecutar {exe}: {e}");
+                        crate::core::logging::log_line("ERROR", &msg);
+                        errors.push(msg);
+                    }
                 }
             }
+            let message = if errors.is_empty() {
+                if reboot_needed {
+                    format!(
+                        "Desinstalados {ok_count} de {} programas (requiere reiniciar)",
+                        cmds.len()
+                    )
+                } else {
+                    format!("Desinstalados {ok_count} de {} programas", cmds.len())
+                }
+            } else {
+                errors[0].clone()
+            };
             ActionResult {
-                ok: ok_count == cmds.len(),
-                message: format!("Desinstalados {ok_count} de {} programas", cmds.len()),
-                details: None,
+                ok: errors.is_empty(),
+                message,
+                details: if errors.is_empty() {
+                    None
+                } else {
+                    Some(errors.join(" | "))
+                },
             }
         }
         AdminAction::RemoveAppx {

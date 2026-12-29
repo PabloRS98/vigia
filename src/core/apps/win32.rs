@@ -120,12 +120,13 @@ fn read_uninstall_key(
         }
         .to_string();
         let trimmed_loc = install_location.trim().trim_matches('"');
-        let uninst_exe_exists = extract_uninstall_exe(&uninstall_string)
-            .map(|p| Path::new(&p).exists())
+        let uninst_exe_opt = extract_uninstall_exe(&uninstall_string);
+        let uninst_exe_exists = uninst_exe_opt
+            .as_deref()
+            .map(|p| Path::new(p).exists())
             .unwrap_or(false);
-        let is_orphan = !trimmed_loc.is_empty()
-            && !Path::new(trimmed_loc).exists()
-            && !uninst_exe_exists;
+        let is_orphan = (!trimmed_loc.is_empty() && !Path::new(trimmed_loc).exists() && !uninst_exe_exists)
+            || (uninst_exe_opt.is_some() && !uninst_exe_exists);
         let hive_name = match hive_tag {
             "HKCU" => "HKEY_CURRENT_USER",
             _ => "HKEY_LOCAL_MACHINE",

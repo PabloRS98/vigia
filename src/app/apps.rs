@@ -4,12 +4,14 @@ use crate::core::admin_task::{AdminAction, AdminRequest};
 use crate::core::apps::bloat::{BloatKind, SafetyLevel, classify_win32_safety};
 use crate::core::apps::leftovers::{quarantine_paths, scan_leftovers};
 use crate::core::apps::store::{StoreApp, list_store_apps, remove_appx_current_user};
-use crate::core::apps::uninstall::{build_uninstall_command, is_launcher_uninstall};
+use crate::core::apps::uninstall::{
+    build_uninstall_command, extract_launcher_uri, is_launcher_uninstall,
+};
 use crate::core::apps::win32::{Win32App, list_win32_apps};
 use crate::core::apps::winget::{WingetPkg, list_winget_packages, uninstall_winget, upgrade_winget};
 use crate::core::elevation;
 use crate::core::format::format_bytes;
-use crate::{AppRow, AppWindow, AppsState, Nav};
+use crate::{AppRow, AppWindow, AppsState, Nav, UninstallQueueItem};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -20,9 +22,53 @@ thread_local! {
     static STORE: RefCell<Vec<StoreApp>> = const { RefCell::new(Vec::new()) };
     static WINGET: RefCell<Vec<WingetPkg>> = const { RefCell::new(Vec::new()) };
     static CHECKED: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
+    static QUEUE_MODEL: RefCell<Option<Rc<VecModel<UninstallQueueItem>>>> = const { RefCell::new(None) };
+}
+
+fn update_queue_item(idx: usize, state: &str, detail: &str) {
+    QUEUE_MODEL.with(|m| {
+        if let Some(model) = m.borrow().as_ref()
+            && let Some(mut item) = slint::Model::row_data(model.as_ref(), idx)
+        {
+            item.state = state.into();
+            item.detail = detail.into();
+            slint::Model::set_row_data(model.as_ref(), idx, item);
+        }
+    });
 }
 
 pub fn wire(ui: &AppWindow) {
+    let q_model = Rc::new(VecModel::default());
+    ui.global::<AppsState>()
+        .set_queue(ModelRc::from(Rc::clone(&q_model)));
+    QUEUE_MODEL.with(|m| *m.borrow_mut() = Some(q_model));
+
+    let weak = ui.as_weak();
+    ui.global::<AppsState>().on_toggle_queue(move || {
+        if let Some(ui) = weak.upgrade() {
+            let st = ui.global::<AppsState>();
+            st.set_queue_open(!st.get_queue_open());
+        }
+    });
+
+    let weak = ui.as_weak();
+    ui.global::<AppsState>().on_clear_queue(move || {
+        QUEUE_MODEL.with(|m| {
+            if let Some(model) = m.borrow().as_ref() {
+                model.set_vec(Vec::new());
+            }
+        });
+        if let Some(ui) = weak.upgrade() {
+            ui.global::<AppsState>().set_queue_open(false);
+        }
+    });
+
+    ui.global::<AppsState>().on_open_log(|| {
+        let log = crate::core::logging::log_path();
+        if log.exists() {
+            let _ = std::process::Command::new("explorer.exe").arg(log).spawn();
+        }
+    });
     let weak = ui.as_weak();
     ui.global::<AppsState>().on_switch_tab(move |tab| {
         if let Some(ui) = weak.upgrade() {
@@ -360,11 +406,28 @@ pub fn wire(ui: &AppWindow) {
                 "Desinstalar",
                 has_critical,
                 move |ui| {
-                    ui.global::<AppsState>()
-                        .set_status_text(format!("Preparando cola: {total} programas…").into());
+                    let initial_items: Vec<UninstallQueueItem> = queue
+                        .iter()
+                        .map(|(id, name, _)| UninstallQueueItem {
+                            id: id.clone().into(),
+                            name: name.clone().into(),
+                            state: "pending".into(),
+                            detail: "En espera…".into(),
+                        })
+                        .collect();
+                    QUEUE_MODEL.with(|m| {
+                        if let Some(model) = m.borrow().as_ref() {
+                            model.set_vec(initial_items);
+                        }
+                    });
+                    let st = ui.global::<AppsState>();
+                    st.set_queue_open(true);
+                    st.set_queue_running(true);
+                    st.set_status_text(format!("Cola iniciada: {total} programas…").into());
                     let weak_bg = ui.as_weak();
                     std::thread::spawn(move || {
                         let mut ok = 0usize;
+                        let mut errs = 0usize;
                         let mut launcher_launched = false;
                         let mut deferred_ids: Vec<String> = Vec::new();
                         let mut cleared_ids: Vec<String> = Vec::new();
@@ -372,48 +435,134 @@ pub fn wire(ui: &AppWindow) {
                         for (i, (id, name, cmd)) in queue.into_iter().enumerate() {
                             if is_launcher_uninstall(&cmd) {
                                 if launcher_launched {
-                                    // Keep deferred launcher apps checked so the user can trigger them one at a time.
                                     deferred_ids.push(id);
+                                    let _ = slint::invoke_from_event_loop(move || {
+                                        update_queue_item(
+                                            i,
+                                            "pending",
+                                            "Pospuesto: abre el lanzador de uno en uno para evitar bloqueos",
+                                        );
+                                    });
                                     continue;
                                 }
                                 launcher_launched = true;
                                 cleared_ids.push(id);
-                                let msg = format!("Abriendo lanzador ({} / {total}): {name}…", i + 1);
-                                let w = weak_bg.clone();
                                 let _ = slint::invoke_from_event_loop(move || {
-                                    if let Some(ui) = w.upgrade() {
-                                        ui.global::<AppsState>().set_status_text(msg.into());
-                                    }
+                                    update_queue_item(i, "running", "Abriendo cliente del juego…");
                                 });
-                                let parts = crate::core::admin_task::split_command_line(&cmd);
-                                if let Some(exe) = parts.first() {
-                                    let args: Vec<&str> =
-                                        parts[1..].iter().map(|s| s.as_str()).collect();
-                                    let _ = std::process::Command::new(exe).args(&args).spawn();
-                                    ok += 1;
+
+                                // Always launch protocol URIs (steam://, etc.) via explorer.exe
+                                // so Windows routes them through the Medium-Integrity desktop shell.
+                                let res = if let Some(uri) = extract_launcher_uri(&cmd) {
+                                    crate::core::logging::log_line(
+                                        "INFO",
+                                        &format!("Launching URI uninstall for {name}: {uri}"),
+                                    );
+                                    std::process::Command::new("explorer.exe")
+                                        .arg(uri)
+                                        .spawn()
+                                        .map(|_| format!("Abierto en lanzador ({uri})"))
+                                        .map_err(|e| format!("Error abriendo URI {uri}: {e}"))
+                                } else {
+                                    let parts = crate::core::admin_task::split_command_line(&cmd);
+                                    if let Some(exe) = parts.first() {
+                                        let args: Vec<&str> =
+                                            parts[1..].iter().map(|s| s.as_str()).collect();
+                                        let mut command = std::process::Command::new(exe);
+                                        command.args(&args);
+                                        if let Some(dir) = std::path::Path::new(exe).parent() {
+                                            command.current_dir(dir);
+                                        }
+                                        command
+                                            .spawn()
+                                            .map(|_| "Abierto en su lanzador".to_string())
+                                            .map_err(|e| format!("No se pudo abrir {exe}: {e}"))
+                                    } else {
+                                        Err("Comando de lanzador vacío".into())
+                                    }
+                                };
+                                match res {
+                                    Ok(detail) => {
+                                        ok += 1;
+                                        let _ = slint::invoke_from_event_loop(move || {
+                                            update_queue_item(i, "launcher", &detail);
+                                        });
+                                    }
+                                    Err(detail) => {
+                                        errs += 1;
+                                        crate::core::logging::log_line("ERROR", &detail);
+                                        let _ = slint::invoke_from_event_loop(move || {
+                                            update_queue_item(i, "error", &detail);
+                                        });
+                                    }
                                 }
                                 continue;
                             }
 
                             cleared_ids.push(id);
-                            let msg = format!("Desinstalando {} / {total}: {name}…", i + 1);
+                            let status_msg = format!("Desinstalando {} / {total}: {name}…", i + 1);
                             let w = weak_bg.clone();
                             let _ = slint::invoke_from_event_loop(move || {
+                                update_queue_item(i, "running", "Ejecutando desinstalador…");
                                 if let Some(ui) = w.upgrade() {
-                                    ui.global::<AppsState>().set_status_text(msg.into());
+                                    ui.global::<AppsState>().set_status_text(status_msg.into());
                                 }
                             });
+                            crate::core::logging::log_line(
+                                "INFO",
+                                &format!("UninstallWin32 start ({name}): {cmd}"),
+                            );
                             let req = AdminRequest {
                                 actions: vec![AdminAction::UninstallWin32 { cmds: vec![cmd] }],
                             };
-                            if let Ok(r) = elevation::run_elevated(&req)
-                                && r.results.first().map(|x| x.ok).unwrap_or(false)
-                            {
-                                ok += 1;
+                            match elevation::run_elevated(&req) {
+                                Ok(r) => {
+                                    if let Some(first) = r.results.first() {
+                                        if first.ok {
+                                            ok += 1;
+                                            let detail = first.message.clone();
+                                            let _ = slint::invoke_from_event_loop(move || {
+                                                update_queue_item(i, "done", &detail);
+                                            });
+                                        } else {
+                                            errs += 1;
+                                            let detail = first
+                                                .details
+                                                .clone()
+                                                .unwrap_or_else(|| first.message.clone());
+                                            crate::core::logging::log_line(
+                                                "ERROR",
+                                                &format!("UninstallWin32 error ({name}): {detail}"),
+                                            );
+                                            let _ = slint::invoke_from_event_loop(move || {
+                                                update_queue_item(i, "error", &detail);
+                                            });
+                                        }
+                                    } else {
+                                        errs += 1;
+                                        let _ = slint::invoke_from_event_loop(move || {
+                                            update_queue_item(
+                                                i,
+                                                "error",
+                                                "Sin respuesta del proceso elevado",
+                                            );
+                                        });
+                                    }
+                                }
+                                Err(e) => {
+                                    errs += 1;
+                                    let detail = e.to_string();
+                                    crate::core::logging::log_line(
+                                        "ERROR",
+                                        &format!("Elevation failed ({name}): {detail}"),
+                                    );
+                                    let _ = slint::invoke_from_event_loop(move || {
+                                        update_queue_item(i, "error", &detail);
+                                    });
+                                }
                             }
                             if i + 1 < total {
-                                // Brief pause so msiexec/installers release their global mutex.
-                                std::thread::sleep(std::time::Duration::from_millis(1500));
+                                std::thread::sleep(std::time::Duration::from_millis(1200));
                             }
                         }
 
@@ -429,15 +578,30 @@ pub fn wire(ui: &AppWindow) {
                                 }
                             });
                             if let Some(ui) = weak_bg.upgrade() {
-                                ui.global::<AppsState>().set_status_text("".into());
-                                let summary = if deferred_count > 0 {
-                                    format!(
-                                        "Iniciadas {ok}/{total} · {deferred_count} juego(s) de lanzador pospuestos para evitar bloqueos"
+                                let st = ui.global::<AppsState>();
+                                st.set_queue_running(false);
+                                st.set_status_text("".into());
+                                let (kind, summary) = if errs > 0 {
+                                    (
+                                        "warning",
+                                        format!(
+                                            "Cola finalizada: {ok} ok, {errs} error(es). Revisa el panel de cola."
+                                        ),
+                                    )
+                                } else if deferred_count > 0 {
+                                    (
+                                        "info",
+                                        format!(
+                                            "Iniciadas {ok}/{total} · {deferred_count} juego(s) de lanzador pospuestos"
+                                        ),
                                     )
                                 } else {
-                                    format!("Cola finalizada: {ok} / {total} desinstalados")
+                                    (
+                                        "success",
+                                        format!("Cola finalizada: {ok} / {total} completados"),
+                                    )
                                 };
-                                crate::app::show_toast(&ui, "info", &summary);
+                                crate::app::show_toast(&ui, kind, &summary);
                                 refresh(&ui);
                             }
                         });

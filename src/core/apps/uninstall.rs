@@ -38,6 +38,28 @@ pub fn is_launcher_uninstall(cmd: &str) -> bool {
         || l.contains("gog galaxy")
 }
 
+/// Extracts a protocol URI (`steam://`, `uplay://`, `ea://`, `origin://`, `com.epicgames.launcher://`)
+/// from an UninstallString so it can be launched safely via `explorer.exe` in Medium Integrity.
+pub fn extract_launcher_uri(cmd: &str) -> Option<&str> {
+    let lower = cmd.to_ascii_lowercase();
+    for scheme in [
+        "steam://",
+        "uplay://",
+        "ea://",
+        "origin://",
+        "com.epicgames.launcher://",
+    ] {
+        if let Some(start) = lower.find(scheme) {
+            let rest = &cmd[start..];
+            let end = rest
+                .find(|c: char| c.is_whitespace() || c == '"')
+                .unwrap_or(rest.len());
+            return Some(&rest[..end]);
+        }
+    }
+    None
+}
+
 /// Builds the best uninstall command string for a Win32 app.
 pub fn build_uninstall_command(
     uninstall_string: &str,
@@ -46,7 +68,7 @@ pub fn build_uninstall_command(
     prefer_silent: bool,
 ) -> String {
     if prefer_silent && !quiet_uninstall_string.trim().is_empty() {
-        return quiet_uninstall_string.trim().to_string();
+        return quote_exe_if_needed(quiet_uninstall_string.trim());
     }
 
     let raw = uninstall_string.trim();
@@ -55,24 +77,28 @@ pub fn build_uninstall_command(
         // MSI: MsiExec.exe /I{GUID} or /X{GUID}
         if lower.contains("msiexec")
             && let Some(start) = raw.find('{')
-                && let Some(rel_end) = raw[start..].find('}') {
-                    let guid = &raw[start..=start + rel_end];
-                    return format!("msiexec.exe /x {guid} /qn /norestart");
-                }
+            && let Some(rel_end) = raw[start..].find('}')
+        {
+            let guid = &raw[start..=start + rel_end];
+            return format!("msiexec.exe /x {guid} /qn /norestart");
+        }
         let quoted = quote_exe_if_needed(raw);
         // Inno Setup
         if (is_inno || lower.contains("unins000.exe") || lower.contains("unins001.exe"))
-            && !lower.contains("/verysilent") {
-                return format!("{quoted} /VERYSILENT /SUPPRESSMSGBOXES /NORESTART");
-            }
+            && !lower.contains("/verysilent")
+        {
+            return format!("{quoted} /VERYSILENT /SUPPRESSMSGBOXES /NORESTART");
+        }
         // NSIS
         if (lower.contains("uninst.exe") || lower.contains("uninstall.exe"))
-            && !lower.contains(" /s") {
-                return format!("{quoted} /S");
-            }
+            && !lower.contains(" /s")
+        {
+            return format!("{quoted} /S");
+        }
+        return quoted;
     }
 
-    raw.to_string()
+    quote_exe_if_needed(raw)
 }
 
 #[cfg(test)]
@@ -99,13 +125,21 @@ mod tests {
         );
         assert_eq!(
             build_uninstall_command("foo.exe", "foo.exe --quiet", false, true),
-            "foo.exe --quiet"
+            "\"foo.exe\" --quiet"
         );
     }
 
     #[test]
     fn detects_launcher_uninstallers() {
         assert!(is_launcher_uninstall("\"C:\\Program Files (x86)\\Steam\\steam.exe\" steam://uninstall/1234"));
+        assert_eq!(
+            extract_launcher_uri("\"C:\\Program Files (x86)\\Steam\\steam.exe\" steam://uninstall/1234"),
+            Some("steam://uninstall/1234")
+        );
+        assert_eq!(
+            build_uninstall_command("C:\\Program Files\\Kodi\\uninstall.exe", "", false, false),
+            "\"C:\\Program Files\\Kodi\\uninstall.exe\""
+        );
         assert!(is_launcher_uninstall("C:\\Epic\\EpicGamesLauncher.exe"));
         assert!(!is_launcher_uninstall("msiexec.exe /x {1234-ABCD} /qn /norestart"));
         assert!(!is_launcher_uninstall("\"C:\\App\\unins000.exe\" /VERYSILENT"));

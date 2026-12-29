@@ -25,6 +25,13 @@ export struct AppRow {
     checked: bool,
 }
 
+export struct UninstallQueueItem {
+    id: string,
+    name: string,
+    state: string, // pending | running | launcher | done | error
+    detail: string,
+}
+
 export global AppsState {
     in-out property <int> active-tab: 0; // 0=win32, 1=store, 2=winget
     in-out property <bool> loading: false;
@@ -32,6 +39,9 @@ export global AppsState {
     in-out property <bool> remove-all-users: false;
     in-out property <int> selected-count: 0;
     in-out property <string> status-text: "";
+    in-out property <[UninstallQueueItem]> queue: [];
+    in-out property <bool> queue-open: false;
+    in-out property <bool> queue-running: false;
     in-out property <string> selected-id: "";
     in-out property <string> selected-name: "";
     in-out property <string> selected-location: "";
@@ -54,6 +64,9 @@ export global AppsState {
     callback toggle-silent(bool);
     callback select-bloatware();
     callback uninstall-selected();
+    callback toggle-queue();
+    callback clear-queue();
+    callback open-log();
 }
 
 component AppSortHeader inherits TouchArea {
@@ -168,7 +181,7 @@ export component AppsPage inherits VerticalLayout {
             VButton {
                 text: @tr("Desinstalar") + " (" + AppsState.selected-count + ")";
                 danger: true;
-                enabled: AppsState.selected-count > 0 && !AppsState.loading;
+                enabled: AppsState.selected-count > 0 && !AppsState.loading && !AppsState.queue-running;
                 clicked => { AppsState.uninstall-selected(); }
             }
         }
@@ -355,6 +368,124 @@ export component AppsPage inherits VerticalLayout {
         }
     }
 
+    // Collapsible visible Uninstall Queue panel
+    if AppsState.queue.length > 0 && AppsState.queue-open : Rectangle {
+        height: min(168px, 38px + AppsState.queue.length * 30px);
+        background: Theme.surface;
+        border-radius: Theme.radius;
+        border-width: 1px;
+        border-color: Theme.border;
+        clip: true;
+
+        VerticalLayout {
+            spacing: 0px;
+
+            Rectangle {
+                height: 34px;
+                background: Theme.surface-alt;
+                Rectangle {
+                    y: parent.height - 1px;
+                    width: parent.width;
+                    height: 1px;
+                    background: Theme.border;
+                }
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 10px;
+                    spacing: 8px;
+                    alignment: space-between;
+
+                    Text {
+                        text: @tr("Cola de desinstalación") + " (" + AppsState.queue.length + ")";
+                        font-size: 12px;
+                        font-weight: 600;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        VButton {
+                            text: @tr("Ver log");
+                            height: 24px;
+                            clicked => { AppsState.open-log(); }
+                        }
+                        VButton {
+                            text: AppsState.queue-running ? @tr("Ocultar") : @tr("Cerrar");
+                            height: 24px;
+                            clicked => {
+                                if AppsState.queue-running {
+                                    AppsState.toggle-queue();
+                                } else {
+                                    AppsState.clear-queue();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            ListView {
+                vertical-stretch: 1;
+                for q in AppsState.queue : Rectangle {
+                    height: 30px;
+                    Rectangle {
+                        y: parent.height - 1px;
+                        width: parent.width;
+                        height: 1px;
+                        background: Theme.border-subtle;
+                    }
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 10px;
+
+                        VerticalLayout {
+                            width: 92px;
+                            alignment: center;
+                            Badge {
+                                text: q.state == "done" ? @tr("Listo")
+                                    : q.state == "error" ? @tr("Error")
+                                    : q.state == "launcher" ? @tr("Lanzador")
+                                    : q.state == "running" ? @tr("Ejecutando")
+                                    : @tr("Pendiente");
+                                bg: q.state == "done" ? Theme.success-soft
+                                  : q.state == "error" ? Theme.danger-soft
+                                  : q.state == "launcher" ? Theme.warning-soft
+                                  : q.state == "running" ? Theme.accent-soft
+                                  : Theme.surface-alt;
+                                fg: q.state == "done" ? Theme.success
+                                  : q.state == "error" ? Theme.danger
+                                  : q.state == "launcher" ? Theme.warning
+                                  : q.state == "running" ? Theme.accent
+                                  : Theme.text-muted;
+                            }
+                        }
+
+                        Text {
+                            width: 185px;
+                            text: q.name;
+                            font-size: 12px;
+                            font-weight: 500;
+                            color: Theme.text;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+
+                        Text {
+                            horizontal-stretch: 1;
+                            text: q.detail;
+                            font-size: 11px;
+                            color: q.state == "error" ? Theme.danger : Theme.text-muted;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     if AppsState.active-tab == 0 : Rectangle {
         height: 46px;
         background: Theme.surface;
@@ -387,6 +518,13 @@ export component AppsPage inherits VerticalLayout {
             HorizontalLayout {
                 spacing: 8px;
                 alignment: center;
+                if AppsState.queue.length > 0 && !AppsState.queue-open : VerticalLayout {
+                    alignment: center;
+                    VButton {
+                        text: @tr("Cola") + " (" + AppsState.queue.length + ")";
+                        clicked => { AppsState.toggle-queue(); }
+                    }
+                }
                 VerticalLayout {
                     alignment: center;
                     VButton {
