@@ -500,8 +500,10 @@ fn acquire_single_instance() -> bool {
 }
 
 fn activate_existing_window() {
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOW;
     unsafe {
         if let Ok(hwnd) = FindWindowW(None, w!("Vigía")) {
+            let _ = ShowWindow(hwnd, SW_SHOW);
             let _ = ShowWindow(hwnd, SW_RESTORE);
             let _ = SetForegroundWindow(hwnd);
         }
