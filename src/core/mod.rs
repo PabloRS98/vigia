@@ -9,6 +9,7 @@ pub mod gauge;
 pub mod hardware;
 pub mod history;
 pub mod integration;
+pub mod logging;
 pub mod performance;
 pub mod processes;
 pub mod sampler;

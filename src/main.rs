@@ -17,6 +17,9 @@ use windows::core::w;
 slint::include_modules!();
 
 fn main() {
+    core::logging::install_panic_hook();
+    core::logging::log_line("INFO", &format!("Vigía v{} started", env!("CARGO_PKG_VERSION")));
+
     let args: Vec<String> = std::env::args().skip(1).collect();
 
     // Elevated helper mode: execute JSON task file and exit without UI.
@@ -90,17 +93,26 @@ fn main() {
     }
 
     // Navigation wiring.
+    let initial_nav_page = initial_page.unwrap_or_else(|| settings.start_page.clone());
+    let sampler = std::rc::Rc::new(SharedSampler::start(
+        settings.refresh_ms,
+        &initial_nav_page,
+        settings.background_tracking,
+    ));
+
     {
         let nav = ui.global::<Nav>();
-        let page = initial_page.unwrap_or_else(|| settings.start_page.clone());
-        set_nav_page(&nav, &page);
+        set_nav_page(&nav, &initial_nav_page);
 
         let weak = ui.as_weak();
+        let sampler_nav = std::rc::Rc::clone(&sampler);
         nav.on_navigate(move |page| {
             if let Some(ui) = weak.upgrade() {
                 set_nav_page(&ui.global::<Nav>(), page.as_str());
+                sampler_nav.set_active_page(page.as_str());
                 match page.as_str() {
                     "home" => app::home::refresh_summary(&ui),
+                    "processes" => app::processes::mark_dirty(),
                     "startup" => app::startup::refresh(&ui),
                     "services" => app::services::refresh(&ui),
                     "privacy" => app::tweaks::refresh_privacy(&ui),
@@ -118,6 +130,7 @@ fn main() {
             if let Some(ui) = weak.upgrade() {
                 let page = ui.global::<Nav>().get_current_page().to_string();
                 match page.as_str() {
+                    "processes" => app::processes::mark_dirty(),
                     "startup" => app::startup::refresh(&ui),
                     "services" => app::services::apply_filter(&ui),
                     "apps" => app::apps::push_rows(&ui),
@@ -159,7 +172,7 @@ fn main() {
     app::cleaner::wire(&ui);
     app::tweaks::wire(&ui);
     app::apps::wire(&ui);
-    app::settings::wire(&ui, &settings);
+    app::settings::wire(&ui, &settings, std::rc::Rc::clone(&sampler));
 
     // Silent background update check on startup (skip during automated snapshots).
     if snapshot_path.is_none() && settings.check_updates_on_start {
@@ -179,8 +192,7 @@ fn main() {
         _ => {}
     }
 
-    // Start background system sampler and refresh visible pages on a timer.
-    let sampler = std::rc::Rc::new(SharedSampler::start(settings.refresh_ms));
+    // Refresh visible pages on a timer (skips all UI work when window is minimized).
     let timer = slint::Timer::default();
     let weak = ui.as_weak();
     let sampler_tick = std::rc::Rc::clone(&sampler);
@@ -189,6 +201,11 @@ fn main() {
         std::time::Duration::from_millis(settings.refresh_ms.clamp(250, 5000)),
         move || {
             if let Some(ui) = weak.upgrade() {
+                let minimized = is_window_minimized(&ui);
+                sampler_tick.set_window_visible(!minimized);
+                if minimized {
+                    return;
+                }
                 let snap = sampler_tick.snapshot();
                 app::home::update_metrics(&ui, &snap);
                 app::processes::update(&ui, &snap);
@@ -198,7 +215,7 @@ fn main() {
         },
     );
 
-    // Smooth 33ms animation timer for Home circular gauges (zero work when settled or off-page).
+    // Smooth 33ms animation timer (no work when minimized, off-page, or settled).
     let anim_timer = slint::Timer::default();
     let weak = ui.as_weak();
     anim_timer.start(
@@ -206,8 +223,15 @@ fn main() {
         std::time::Duration::from_millis(33),
         move || {
             if let Some(ui) = weak.upgrade() {
-                app::home::tick_animation(&ui);
-                app::performance::tick_animation(&ui);
+                if is_window_minimized(&ui) {
+                    return;
+                }
+                let page = ui.global::<Nav>().get_current_page();
+                if page == "home" {
+                    app::home::tick_animation(&ui);
+                } else if page == "performance" {
+                    app::performance::tick_animation(&ui);
+                }
             }
         },
     );
@@ -270,6 +294,20 @@ fn main() {
     };
 
     ui.run().expect("Error en el bucle de eventos");
+    sampler.shutdown();
+    core::logging::log_line("INFO", "Vigía exited cleanly");
+}
+
+fn is_window_minimized(ui: &AppWindow) -> bool {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows::Win32::UI::WindowsAndMessaging::IsIconic;
+    if let Ok(handle) = ui.window().window_handle().window_handle()
+        && let RawWindowHandle::Win32(win32) = handle.as_raw()
+    {
+        let hwnd = HWND(win32.hwnd.get() as *mut _);
+        return unsafe { IsIconic(hwnd).as_bool() };
+    }
+    false
 }
 
 fn set_nav_page(nav: &Nav<'_>, page: &str) {

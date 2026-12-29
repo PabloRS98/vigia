@@ -6,7 +6,7 @@ use crate::core::performance::{cpu_arch, try_read_cpu_temp_celsius, windows_vers
 use crate::core::sampler::{SystemSnapshot, sparkline_area_path, sparkline_line_path};
 use crate::{AppWindow, InfoEntry, Nav, PerfMetricCard, PerfState};
 use slint::{Color, ComponentHandle, ModelRc, VecModel};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::{Mutex, OnceLock};
 
@@ -20,6 +20,10 @@ struct PerfAnim {
 
 thread_local! {
     static PERF_ANIM: RefCell<PerfAnim> = RefCell::new(PerfAnim::default());
+    static CARDS_MODEL: RefCell<Option<Rc<VecModel<PerfMetricCard>>>> = const { RefCell::new(None) };
+    static INFO_MODEL: RefCell<Option<Rc<VecModel<InfoEntry>>>> = const { RefCell::new(None) };
+    static LAST_SEQ: Cell<u64> = const { Cell::new(0) };
+    static DIRTY: Cell<bool> = const { Cell::new(true) };
 }
 
 /// Smoothly eases the rightmost point of the live Performance chart at ~30 fps.
@@ -70,10 +74,19 @@ fn cached_temp() -> Option<f32> {
 }
 
 pub fn wire(ui: &AppWindow) {
+    let cards_model = Rc::new(VecModel::default());
+    let info_model = Rc::new(VecModel::default());
+    let st = ui.global::<PerfState>();
+    st.set_cards(ModelRc::from(Rc::clone(&cards_model)));
+    st.set_info_rows(ModelRc::from(Rc::clone(&info_model)));
+    CARDS_MODEL.with(|m| *m.borrow_mut() = Some(cards_model));
+    INFO_MODEL.with(|m| *m.borrow_mut() = Some(info_model));
+
     let weak = ui.as_weak();
-    ui.global::<PerfState>().on_select_metric(move |id| {
+    st.on_select_metric(move |id| {
         if let Some(ui) = weak.upgrade() {
             ui.global::<PerfState>().set_selected_id(id);
+            DIRTY.with(|d| d.set(true));
         }
     });
 
@@ -81,6 +94,7 @@ pub fn wire(ui: &AppWindow) {
     ui.global::<PerfState>().on_select_range(move |range| {
         if let Some(ui) = weak.upgrade() {
             ui.global::<PerfState>().set_time_range(range);
+            DIRTY.with(|d| d.set(true));
         }
     });
 }
@@ -89,6 +103,12 @@ pub fn update(ui: &AppWindow, snap: &SystemSnapshot) {
     if ui.global::<Nav>().get_current_page() != "performance" {
         return;
     }
+
+    let dirty = DIRTY.with(|d| d.replace(false));
+    if !dirty && snap.seq == LAST_SEQ.with(|s| s.get()) {
+        return;
+    }
+    LAST_SEQ.with(|s| s.set(snap.seq));
 
     let state = ui.global::<PerfState>();
     let selected = state.get_selected_id().to_string();
@@ -243,8 +263,16 @@ pub fn update(ui: &AppWindow, snap: &SystemSnapshot) {
     // Contextual info panel based on selected metric
     let (info_title, info_rows) = build_info(&selected, snap);
     state.set_info_title(info_title.into());
-    state.set_info_rows(ModelRc::from(Rc::new(VecModel::from(info_rows))));
-    state.set_cards(ModelRc::from(Rc::new(VecModel::from(cards))));
+    INFO_MODEL.with(|m| {
+        if let Some(model) = m.borrow().as_ref() {
+            model.set_vec(info_rows);
+        }
+    });
+    CARDS_MODEL.with(|m| {
+        if let Some(model) = m.borrow().as_ref() {
+            model.set_vec(cards);
+        }
+    });
 }
 
 fn entry(label: &str, value: String) -> InfoEntry {

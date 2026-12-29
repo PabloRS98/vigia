@@ -11,7 +11,7 @@ use crate::core::sampler::SystemSnapshot;
 use crate::core::winutil::{open_in_explorer_select, recycle};
 use crate::{AppWindow, CleanerRow, CleanerState, DriveRow, LargeFileRow, Nav};
 use slint::{ComponentHandle, ModelRc, VecModel};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -23,9 +23,16 @@ thread_local! {
     static CHECKED: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
     static LARGE_CANCEL: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) };
     static LARGE_ROOTS: RefCell<Vec<(String, PathBuf)>> = const { RefCell::new(Vec::new()) };
+    static DRIVES_MODEL: RefCell<Option<Rc<VecModel<DriveRow>>>> = const { RefCell::new(None) };
+    static LAST_DRIVES_SEQ: Cell<u64> = const { Cell::new(0) };
 }
 
 pub fn wire(ui: &AppWindow) {
+    let drives_model = Rc::new(VecModel::default());
+    ui.global::<CleanerState>()
+        .set_drives(ModelRc::from(Rc::clone(&drives_model)));
+    DRIVES_MODEL.with(|m| *m.borrow_mut() = Some(drives_model));
+
     // Seed initial rows from rules (before scanning).
     CHECKED.with(|c| {
         let mut set = c.borrow_mut();
@@ -300,6 +307,10 @@ pub fn update_drives(ui: &AppWindow, snap: &SystemSnapshot) {
     if ui.global::<Nav>().get_current_page() != "cleaner" {
         return;
     }
+    if snap.seq == LAST_DRIVES_SEQ.with(|s| s.get()) {
+        return;
+    }
+    LAST_DRIVES_SEQ.with(|s| s.set(snap.seq));
     let rows: Vec<DriveRow> = snap
         .disks
         .iter()
@@ -320,8 +331,11 @@ pub fn update_drives(ui: &AppWindow, snap: &SystemSnapshot) {
             }
         })
         .collect();
-    ui.global::<CleanerState>()
-        .set_drives(ModelRc::from(Rc::new(VecModel::from(rows))));
+    DRIVES_MODEL.with(|m| {
+        if let Some(model) = m.borrow().as_ref() {
+            model.set_vec(rows);
+        }
+    });
 }
 
 fn push_rows(ui: &AppWindow) {

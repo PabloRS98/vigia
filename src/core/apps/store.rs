@@ -4,7 +4,23 @@ use crate::core::apps::bloat::{BloatKind, classify_package};
 use crate::core::winutil::{ps_quote, run_powershell};
 use windows::ApplicationModel::PackageSignatureKind;
 use windows::Management::Deployment::PackageManager;
+use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 use windows::core::HSTRING;
+
+struct ComGuard(bool);
+impl ComGuard {
+    fn init() -> Self {
+        let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        Self(hr.is_ok())
+    }
+}
+impl Drop for ComGuard {
+    fn drop(&mut self) {
+        if self.0 {
+            unsafe { CoUninitialize() };
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct StoreApp {
@@ -18,6 +34,7 @@ pub struct StoreApp {
 
 /// Lists non-framework, non-system Microsoft Store apps for the current user.
 pub fn list_store_apps() -> Vec<StoreApp> {
+    let _com = ComGuard::init();
     let mut out = Vec::new();
     let Ok(pm) = PackageManager::new() else {
         return out;

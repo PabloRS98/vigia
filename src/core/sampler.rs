@@ -1,9 +1,12 @@
-//! Background system sampler powered by `sysinfo`.
-//! Collects CPU, memory, disks, networks and per-process metrics with 60-sample history.
+//! Layered background system sampler powered by `sysinfo`.
+//! - Zero-copy snapshots via `Arc<SystemSnapshot>` with monotonic `seq`.
+//! - Pauses expensive queries when minimized or on non-monitor pages.
+//! - Caches per-process strings keyed by `(pid, start_time)`.
 
 use crate::core::hardware::{GpuTelemetry, poll_nvidia_gpu};
 use crate::core::history::MetricHistory;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use sysinfo::{
@@ -12,13 +15,30 @@ use sysinfo::{
 
 pub const HISTORY_LEN: usize = 60;
 
-#[allow(dead_code)]
+const PAGE_OTHER: u8 = 0;
+const PAGE_HOME: u8 = 1;
+const PAGE_PROCESSES: u8 = 2;
+const PAGE_PERFORMANCE: u8 = 3;
+const PAGE_CLEANER: u8 = 4;
+
+fn page_code(page: &str) -> u8 {
+    match page {
+        "home" => PAGE_HOME,
+        "processes" => PAGE_PROCESSES,
+        "performance" => PAGE_PERFORMANCE,
+        "cleaner" => PAGE_CLEANER,
+        _ => PAGE_OTHER,
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ProcessSample {
     pub pid: u32,
     pub parent_pid: Option<u32>,
     pub name: String,
+    pub name_lower: String,
     pub exe_path: String,
+    pub exe_lower: String,
     pub cpu_percent: f32,
     pub memory_bytes: u64,
     pub disk_bytes_per_sec: u64,
@@ -36,8 +56,7 @@ pub struct DiskSample {
     pub history: Vec<f32>,
 }
 
-#[derive(Debug, Clone)]
-#[derive(Default)]
+#[derive(Debug, Clone, Default)]
 pub struct NetSample {
     pub rx_bps: u64,
     pub tx_bps: u64,
@@ -46,6 +65,7 @@ pub struct NetSample {
 
 #[derive(Debug, Clone, Default)]
 pub struct SystemSnapshot {
+    pub seq: u64,
     pub cpu_global: f32,
     pub cpu_history: Vec<f32>,
     pub cpu_brand: String,
@@ -72,41 +92,88 @@ pub struct SystemSnapshot {
     pub day_net: Vec<f32>,
 }
 
+struct SamplerControls {
+    interval_ms: AtomicU64,
+    active_page: AtomicU8,
+    window_visible: AtomicBool,
+    background_tracking: AtomicBool,
+    stop: AtomicBool,
+}
 
 pub struct SharedSampler {
-    latest: Arc<Mutex<SystemSnapshot>>,
-    interval_ms: Arc<Mutex<u64>>,
+    latest: Arc<Mutex<Arc<SystemSnapshot>>>,
+    controls: Arc<SamplerControls>,
 }
 
 impl SharedSampler {
-    pub fn start(initial_interval_ms: u64) -> Self {
-        let latest = Arc::new(Mutex::new(SystemSnapshot::default()));
-        let interval_ms = Arc::new(Mutex::new(initial_interval_ms.clamp(250, 5000)));
+    pub fn start(initial_interval_ms: u64, initial_page: &str, bg_tracking: bool) -> Self {
+        let latest = Arc::new(Mutex::new(Arc::new(SystemSnapshot::default())));
+        let controls = Arc::new(SamplerControls {
+            interval_ms: AtomicU64::new(initial_interval_ms.clamp(250, 5000)),
+            active_page: AtomicU8::new(page_code(initial_page)),
+            window_visible: AtomicBool::new(true),
+            background_tracking: AtomicBool::new(bg_tracking),
+            stop: AtomicBool::new(false),
+        });
 
         let latest_bg = Arc::clone(&latest);
-        let interval_bg = Arc::clone(&interval_ms);
+        let ctrl_bg = Arc::clone(&controls);
 
         std::thread::Builder::new()
             .name("vigia-sampler".into())
-            .spawn(move || run_loop(latest_bg, interval_bg))
+            .spawn(move || run_loop(latest_bg, ctrl_bg))
             .expect("No se pudo iniciar el hilo de muestreo");
 
-        Self {
-            latest,
-            interval_ms,
-        }
+        Self { latest, controls }
     }
 
-    pub fn snapshot(&self) -> SystemSnapshot {
-        self.latest.lock().map(|g| g.clone()).unwrap_or_default()
+    pub fn snapshot(&self) -> Arc<SystemSnapshot> {
+        self.latest
+            .lock()
+            .map(|g| Arc::clone(&g))
+            .unwrap_or_else(|_| Arc::new(SystemSnapshot::default()))
     }
 
-    #[allow(dead_code)]
     pub fn set_interval_ms(&self, ms: u64) {
-        if let Ok(mut g) = self.interval_ms.lock() {
-            *g = ms.clamp(250, 5000);
-        }
+        self.controls
+            .interval_ms
+            .store(ms.clamp(250, 5000), Ordering::Relaxed);
     }
+
+    pub fn set_active_page(&self, page: &str) {
+        self.controls
+            .active_page
+            .store(page_code(page), Ordering::Relaxed);
+    }
+
+    pub fn set_window_visible(&self, visible: bool) {
+        self.controls
+            .window_visible
+            .store(visible, Ordering::Relaxed);
+    }
+
+    pub fn set_background_tracking(&self, enabled: bool) {
+        self.controls
+            .background_tracking
+            .store(enabled, Ordering::Relaxed);
+    }
+
+    pub fn shutdown(&self) {
+        self.controls.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+fn sleep_interruptible(total_ms: u64, step_ms: u64, stop: &AtomicBool) -> bool {
+    let mut elapsed = 0u64;
+    while elapsed < total_ms {
+        if stop.load(Ordering::Relaxed) {
+            return true;
+        }
+        let chunk = step_ms.min(total_ms - elapsed);
+        std::thread::sleep(Duration::from_millis(chunk));
+        elapsed += chunk;
+    }
+    stop.load(Ordering::Relaxed)
 }
 
 fn push_hist(q: &mut VecDeque<f32>, v: f32) {
@@ -116,7 +183,7 @@ fn push_hist(q: &mut VecDeque<f32>, v: f32) {
     q.push_back(v.clamp(0.0, 100.0));
 }
 
-fn run_loop(latest: Arc<Mutex<SystemSnapshot>>, interval_ms: Arc<Mutex<u64>>) {
+fn run_loop(latest: Arc<Mutex<Arc<SystemSnapshot>>>, ctrl: Arc<SamplerControls>) {
     let mut sys = match System::new_with_specifics(
         RefreshKind::nothing()
             .with_cpu(sysinfo::CpuRefreshKind::everything())
@@ -124,21 +191,21 @@ fn run_loop(latest: Arc<Mutex<SystemSnapshot>>, interval_ms: Arc<Mutex<u64>>) {
     ) {
         Ok(s) => s,
         Err(e) => {
-            eprintln!("vigia-sampler: failed to init System: {e}");
+            crate::core::logging::log_line("ERROR", &format!("sampler init System failed: {e}"));
             return;
         }
     };
     let mut disks = match Disks::new_with_refreshed_list() {
         Ok(d) => d,
         Err(e) => {
-            eprintln!("vigia-sampler: failed to init Disks: {e}");
+            crate::core::logging::log_line("ERROR", &format!("sampler init Disks failed: {e}"));
             return;
         }
     };
     let mut networks = match Networks::new_with_refreshed_list() {
         Ok(n) => n,
         Err(e) => {
-            eprintln!("vigia-sampler: failed to init Networks: {e}");
+            crate::core::logging::log_line("ERROR", &format!("sampler init Networks failed: {e}"));
             return;
         }
     };
@@ -154,26 +221,59 @@ fn run_loop(latest: Arc<Mutex<SystemSnapshot>>, interval_ms: Arc<Mutex<u64>>) {
     let mut net_hist: VecDeque<f32> = VecDeque::from(vec![0.0; HISTORY_LEN]);
     let mut gpu_hist: VecDeque<f32> = VecDeque::from(vec![0.0; HISTORY_LEN]);
     let mut disk_hists: HashMap<String, VecDeque<f32>> = HashMap::new();
+    // (pid, start_time) -> (name_lower, exe_path, exe_lower)
+    let mut proc_cache: HashMap<(u32, u64), (String, String, String)> = HashMap::new();
+    let mut last_processes: Vec<ProcessSample> = Vec::new();
+    let mut last_disks: Vec<DiskSample> = Vec::new();
+    let mut last_net = NetSample::default();
+    let mut last_gpu: Option<GpuTelemetry> = None;
+
     let mut last_tick = Instant::now();
+    let mut last_net_tick = Instant::now();
     let mut first = true;
     let mut history = MetricHistory::load();
     let mut last_save = Instant::now();
+    let mut seq = 0u64;
 
     loop {
-        if !first {
-            let sleep_ms = interval_ms.lock().map(|g| *g).unwrap_or(1000);
-            std::thread::sleep(Duration::from_millis(sleep_ms));
+        if ctrl.stop.load(Ordering::Relaxed) {
+            break;
         }
-        first = false;
+
+        let visible = ctrl.window_visible.load(Ordering::Relaxed);
+        let bg_track = ctrl.background_tracking.load(Ordering::Relaxed);
+        let page = ctrl.active_page.load(Ordering::Relaxed);
+
+        if !first {
+            if !visible && !bg_track {
+                // Idle pause: wake quickly if window restores or app shuts down.
+                if sleep_interruptible(2000, 200, &ctrl.stop) {
+                    break;
+                }
+                continue;
+            }
+            let sleep_ms = if !visible && bg_track {
+                5000
+            } else {
+                ctrl.interval_ms.load(Ordering::Relaxed).clamp(250, 5000)
+            };
+            if sleep_interruptible(sleep_ms, 250, &ctrl.stop) {
+                break;
+            }
+        }
 
         let elapsed = last_tick.elapsed().as_secs_f64().max(0.1);
         last_tick = Instant::now();
 
+        let need_processes = first || (visible && page == PAGE_PROCESSES);
+        let need_disks =
+            first || (visible && matches!(page, PAGE_HOME | PAGE_PERFORMANCE | PAGE_CLEANER));
+        let need_net =
+            first || (visible && page == PAGE_PERFORMANCE) || last_net_tick.elapsed().as_secs() >= 30;
+        let need_gpu = first || (visible && page == PAGE_PERFORMANCE);
+
         sys.refresh_cpu_all();
         sys.refresh_memory();
-        sys.refresh_processes_specifics(ProcessesToUpdate::All, true, proc_kind);
-        disks.refresh(true);
-        networks.refresh(true);
 
         let logical_cores = sys.cpus().len().max(1);
         let cpu_global = sys.global_cpu_usage();
@@ -198,90 +298,128 @@ fn run_loop(latest: Arc<Mutex<SystemSnapshot>>, interval_ms: Arc<Mutex<u64>>) {
         push_hist(&mut cpu_hist, cpu_global);
         push_hist(&mut mem_hist, mem_percent);
 
-        // Disk samples
-        let mut disk_samples = Vec::new();
-        for d in disks.iter() {
-            let mount = d.mount_point().to_string_lossy().to_string();
-            let usage = d.usage();
-            let read_bps = (usage.read_bytes as f64 / elapsed) as u64;
-            let write_bps = (usage.written_bytes as f64 / elapsed) as u64;
-            let total_bps = read_bps.saturating_add(write_bps);
-            // Scale activity to 0..100 assuming 200 MB/s as full bar.
-            let activity_pct = (total_bps as f64 / (200.0 * 1024.0 * 1024.0) * 100.0) as f32;
+        if need_disks {
+            disks.refresh(true);
+            let mut disk_samples = Vec::new();
+            for d in disks.iter() {
+                let mount = d.mount_point().to_string_lossy().to_string();
+                let usage = d.usage();
+                let read_bps = (usage.read_bytes as f64 / elapsed) as u64;
+                let write_bps = (usage.written_bytes as f64 / elapsed) as u64;
+                let total_bps = read_bps.saturating_add(write_bps);
+                let activity_pct = (total_bps as f64 / (200.0 * 1024.0 * 1024.0) * 100.0) as f32;
 
-            let q = disk_hists
-                .entry(mount.clone())
-                .or_insert_with(|| VecDeque::from(vec![0.0; HISTORY_LEN]));
-            push_hist(q, activity_pct);
+                let q = disk_hists
+                    .entry(mount.clone())
+                    .or_insert_with(|| VecDeque::from(vec![0.0; HISTORY_LEN]));
+                push_hist(q, activity_pct);
 
-            let label = d.name().to_string_lossy().to_string();
-            disk_samples.push(DiskSample {
-                name: if label.is_empty() {
-                    mount.clone()
-                } else {
-                    format!("{label} ({mount})")
-                },
-                mount,
-                total_bytes: d.total_space(),
-                available_bytes: d.available_space(),
-                read_bps,
-                write_bps,
-                history: q.iter().copied().collect(),
-            });
-        }
-
-        // Network aggregate
-        let mut rx_total = 0u64;
-        let mut tx_total = 0u64;
-        for data in networks.values() {
-            rx_total = rx_total.saturating_add(data.received());
-            tx_total = tx_total.saturating_add(data.transmitted());
-        }
-        let rx_bps = (rx_total as f64 / elapsed) as u64;
-        let tx_bps = (tx_total as f64 / elapsed) as u64;
-        let net_pct =
-            (rx_bps.saturating_add(tx_bps) as f64 / (10.0 * 1024.0 * 1024.0) * 100.0) as f32;
-        push_hist(&mut net_hist, net_pct);
-
-        // Processes
-        let mut processes = Vec::with_capacity(sys.processes().len());
-        for (pid, p) in sys.processes() {
-            let pid_u32 = pid.as_u32();
-            if pid_u32 == 0 {
-                continue;
+                let label = d.name().to_string_lossy().to_string();
+                disk_samples.push(DiskSample {
+                    name: if label.is_empty() {
+                        mount.clone()
+                    } else {
+                        format!("{label} ({mount})")
+                    },
+                    mount,
+                    total_bytes: d.total_space(),
+                    available_bytes: d.available_space(),
+                    read_bps,
+                    write_bps,
+                    history: q.iter().copied().collect(),
+                });
             }
-            let du = p.disk_usage();
-            let disk_bps =
-                ((du.read_bytes.saturating_add(du.written_bytes)) as f64 / elapsed) as u64;
-            let status = format!("{:?}", p.status());
-            processes.push(ProcessSample {
-                pid: pid_u32,
-                parent_pid: p.parent().map(|pp| pp.as_u32()),
-                name: p.name().to_string_lossy().to_string(),
-                exe_path: p
-                    .exe()
-                    .map(|e| e.to_string_lossy().to_string())
-                    .unwrap_or_default(),
-                cpu_percent: (p.cpu_usage() / logical_cores as f32).clamp(0.0, 100.0),
-                memory_bytes: p.memory(),
-                disk_bytes_per_sec: disk_bps,
-                status,
-            });
+            last_disks = disk_samples;
+        }
+
+        let mut net_pct = 0.0f32;
+        if need_net {
+            let net_elapsed = last_net_tick.elapsed().as_secs_f64().max(0.1);
+            last_net_tick = Instant::now();
+            networks.refresh(true);
+            let mut rx_total = 0u64;
+            let mut tx_total = 0u64;
+            for data in networks.values() {
+                rx_total = rx_total.saturating_add(data.received());
+                tx_total = tx_total.saturating_add(data.transmitted());
+            }
+            let rx_bps = (rx_total as f64 / net_elapsed) as u64;
+            let tx_bps = (tx_total as f64 / net_elapsed) as u64;
+            net_pct =
+                (rx_bps.saturating_add(tx_bps) as f64 / (10.0 * 1024.0 * 1024.0) * 100.0) as f32;
+            push_hist(&mut net_hist, net_pct);
+            last_net = NetSample {
+                rx_bps,
+                tx_bps,
+                history: net_hist.iter().copied().collect(),
+            };
+        }
+
+        if need_processes {
+            sys.refresh_processes_specifics(ProcessesToUpdate::All, true, proc_kind);
+            let mut alive_keys: HashSet<(u32, u64)> = HashSet::with_capacity(sys.processes().len());
+            let mut processes = Vec::with_capacity(sys.processes().len());
+
+            for (pid, p) in sys.processes() {
+                let pid_u32 = pid.as_u32();
+                if pid_u32 == 0 {
+                    continue;
+                }
+                let key = (pid_u32, p.start_time());
+                alive_keys.insert(key);
+                let name = p.name().to_string_lossy().to_string();
+                let (name_lower, exe_path, exe_lower) =
+                    proc_cache.entry(key).or_insert_with(|| {
+                        let exe = p
+                            .exe()
+                            .map(|e| e.to_string_lossy().to_string())
+                            .unwrap_or_default();
+                        let nl = name.to_ascii_lowercase();
+                        let el = exe.to_ascii_lowercase();
+                        (nl, exe, el)
+                    });
+
+                let du = p.disk_usage();
+                let disk_bps =
+                    ((du.read_bytes.saturating_add(du.written_bytes)) as f64 / elapsed) as u64;
+                let status = format!("{:?}", p.status());
+                processes.push(ProcessSample {
+                    pid: pid_u32,
+                    parent_pid: p.parent().map(|pp| pp.as_u32()),
+                    name,
+                    name_lower: name_lower.clone(),
+                    exe_path: exe_path.clone(),
+                    exe_lower: exe_lower.clone(),
+                    cpu_percent: (p.cpu_usage() / logical_cores as f32).clamp(0.0, 100.0),
+                    memory_bytes: p.memory(),
+                    disk_bytes_per_sec: disk_bps,
+                    status,
+                });
+            }
+            proc_cache.retain(|k, _| alive_keys.contains(k));
+            last_processes = processes;
+        }
+
+        if need_gpu {
+            let gpu = poll_nvidia_gpu();
+            if let Some(ref g) = gpu {
+                push_hist(&mut gpu_hist, g.utilization_pct);
+            }
+            last_gpu = gpu;
         }
 
         let now_ts = chrono::Utc::now().timestamp();
         let hist_changed = history.record(now_ts, cpu_global, mem_percent, net_pct);
-        if hist_changed && last_save.elapsed().as_secs() >= 60 {
+        if hist_changed && last_save.elapsed().as_secs() >= 300 {
             last_save = Instant::now();
             history.save();
         }
 
-        let gpu = poll_nvidia_gpu();
-        if let Some(ref g) = gpu {
-            push_hist(&mut gpu_hist, g.utilization_pct);
-        }
+        first = false;
+        seq += 1;
 
-        let snap = SystemSnapshot {
+        let snap = Arc::new(SystemSnapshot {
+            seq,
             cpu_global,
             cpu_history: cpu_hist.iter().copied().collect(),
             cpu_brand,
@@ -295,27 +433,30 @@ fn run_loop(latest: Arc<Mutex<SystemSnapshot>>, interval_ms: Arc<Mutex<u64>>) {
             swap_total,
             mem_history: mem_hist.iter().copied().collect(),
             uptime_secs: System::uptime().unwrap_or(0),
-            disks: disk_samples,
-            net: NetSample {
-                rx_bps,
-                tx_bps,
-                history: net_hist.iter().copied().collect(),
-            },
-            gpu,
+            disks: last_disks.clone(),
+            net: last_net.clone(),
+            gpu: last_gpu.clone(),
             gpu_history: gpu_hist.iter().copied().collect(),
-            processes,
+            processes: if need_processes {
+                last_processes.clone()
+            } else {
+                Vec::new()
+            },
             hour_cpu: history.series("hour", "cpu"),
             hour_mem: history.series("hour", "mem"),
             hour_net: history.series("hour", "net"),
             day_cpu: history.series("day", "cpu"),
             day_mem: history.series("day", "mem"),
             day_net: history.series("day", "net"),
-        };
+        });
 
         if let Ok(mut g) = latest.lock() {
             *g = snap;
         }
     }
+
+    // Flush metric history cleanly on shutdown.
+    history.save();
 }
 
 /// Builds an SVG path string for a line chart inside a 100x100 viewbox.

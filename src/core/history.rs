@@ -42,7 +42,14 @@ impl MetricHistory {
         let dir = Settings::data_dir();
         let _ = std::fs::create_dir_all(&dir);
         if let Ok(json) = serde_json::to_string(self) {
-            let _ = std::fs::write(Self::path(), json);
+            let path = Self::path();
+            let tmp = path.with_extension("json.tmp");
+            if std::fs::write(&tmp, json).is_ok()
+                && std::fs::rename(&tmp, &path).is_err()
+            {
+                let _ = std::fs::remove_file(&path);
+                let _ = std::fs::rename(&tmp, &path);
+            }
         }
     }
 

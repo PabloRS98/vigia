@@ -1,22 +1,50 @@
-//! Wiring for the Processes page with collapsible & custom user groups.
+//! Wiring for the Processes page with collapsible & custom user groups,
+//! persistent in-place VecModel updates, and zero-allocation sorting/filtering.
 
 use crate::core::format::{format_bytes, format_percent, format_rate};
-use crate::core::processes::{ProcessGroup, classify, kill_process, visible_app_pids};
+use crate::core::processes::{
+    ProcessGroup, classify, kill_process, kill_process_tree, visible_app_pids,
+};
 use crate::core::sampler::{ProcessSample, SystemSnapshot};
 use crate::core::settings::{CustomProcessGroup, Settings};
 use crate::core::winutil::{open_in_explorer_select, shell_properties};
 use crate::{AppWindow, Nav, ProcessRow, ProcessesState};
 use slint::{ComponentHandle, ModelRc, VecModel};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::{Arc, OnceLock};
 
 thread_local! {
     static COLLAPSED: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
+    static MODEL: RefCell<Option<Rc<VecModel<ProcessRow>>>> = const { RefCell::new(None) };
+    static CUSTOM_GROUPS: RefCell<Vec<CustomProcessGroup>> = const { RefCell::new(Vec::new()) };
+    static LAST_SNAP: RefCell<Option<Arc<SystemSnapshot>>> = const { RefCell::new(None) };
+    static LAST_SEQ: Cell<u64> = const { Cell::new(0) };
+    static DIRTY: Cell<bool> = const { Cell::new(true) };
+}
+
+fn system_root_lower() -> &'static str {
+    static CACHE: OnceLock<String> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        std::env::var("SystemRoot")
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+    })
+}
+
+pub fn mark_dirty() {
+    DIRTY.with(|d| d.set(true));
 }
 
 pub fn wire(ui: &AppWindow) {
+    let model = Rc::new(VecModel::default());
+    ui.global::<ProcessesState>()
+        .set_rows(ModelRc::from(Rc::clone(&model)));
+    MODEL.with(|m| *m.borrow_mut() = Some(model));
+    CUSTOM_GROUPS.with(|g| *g.borrow_mut() = Settings::load().custom_process_groups);
+
     let state = ui.global::<ProcessesState>();
 
     let weak = ui.as_weak();
@@ -33,6 +61,7 @@ pub fn wire(ui: &AppWindow) {
     state.on_toggle_group(move |grouped| {
         if let Some(ui) = weak.upgrade() {
             ui.global::<ProcessesState>().set_group_by_type(grouped);
+            mark_dirty();
         }
     });
 
@@ -43,6 +72,7 @@ pub fn wire(ui: &AppWindow) {
                 set.insert(key.to_string());
             }
         });
+        mark_dirty();
     });
 
     let weak = ui.as_weak();
@@ -53,8 +83,13 @@ pub fn wire(ui: &AppWindow) {
             return;
         }
         let mut s = Settings::load();
-        s.custom_process_groups.push(CustomProcessGroup { name: n.clone(), pattern: p });
+        s.custom_process_groups.push(CustomProcessGroup {
+            name: n.clone(),
+            pattern: p,
+        });
         let _ = s.save();
+        CUSTOM_GROUPS.with(|g| *g.borrow_mut() = s.custom_process_groups);
+        mark_dirty();
         if let Some(ui) = weak.upgrade() {
             let st = ui.global::<ProcessesState>();
             st.set_new_group_name("".into());
@@ -69,6 +104,8 @@ pub fn wire(ui: &AppWindow) {
             let mut s = Settings::load();
             s.custom_process_groups.retain(|g| g.name != name);
             let _ = s.save();
+            CUSTOM_GROUPS.with(|g| *g.borrow_mut() = s.custom_process_groups);
+            mark_dirty();
             if let Some(ui) = weak.upgrade() {
                 crate::app::show_toast(&ui, "info", &format!("Grupo «{name}» eliminado"));
             }
@@ -85,17 +122,29 @@ pub fn wire(ui: &AppWindow) {
                 s.set_sort_col(col);
                 s.set_sort_desc(true);
             }
+            mark_dirty();
         }
     });
 
     let weak = ui.as_weak();
-    state.on_kill_selected(move |_tree| {
+    state.on_kill_selected(move |tree| {
         let Some(ui) = weak.upgrade() else { return };
         let pid = ui.global::<ProcessesState>().get_selected_pid();
         if pid <= 0 {
             return;
         }
-        match kill_process(pid as u32) {
+        let res = if tree {
+            let procs = LAST_SNAP.with(|c| {
+                c.borrow()
+                    .as_ref()
+                    .map(|s| s.processes.clone())
+                    .unwrap_or_default()
+            });
+            kill_process_tree(pid as u32, &procs)
+        } else {
+            kill_process(pid as u32)
+        };
+        match res {
             Ok(()) => crate::app::show_toast(&ui, "success", "Proceso finalizado"),
             Err(e) => crate::app::show_toast(&ui, "error", &e.to_string()),
         }
@@ -137,14 +186,25 @@ pub fn wire(ui: &AppWindow) {
     });
 }
 
-pub fn update(ui: &AppWindow, snap: &SystemSnapshot) {
+pub fn update(ui: &AppWindow, snap: &Arc<SystemSnapshot>) {
     let nav = ui.global::<Nav>();
     if nav.get_current_page() != "processes" {
         return;
     }
 
+    let dirty = DIRTY.with(|d| d.replace(false));
+    let last_seq = LAST_SEQ.with(|s| s.get());
+    if !dirty && snap.seq == last_seq {
+        return;
+    }
+    if snap.processes.is_empty() && last_seq != 0 {
+        return;
+    }
+    LAST_SEQ.with(|s| s.set(snap.seq));
+    LAST_SNAP.with(|c| *c.borrow_mut() = Some(Arc::clone(snap)));
+
     let state = ui.global::<ProcessesState>();
-    let query = nav.get_search_query().to_string().to_lowercase();
+    let query = nav.get_search_query().to_string().to_ascii_lowercase();
     let grouped = state.get_group_by_type();
     let sort_col = state.get_sort_col().to_string();
     let sort_desc = state.get_sort_desc();
@@ -153,9 +213,7 @@ pub fn update(ui: &AppWindow, snap: &SystemSnapshot) {
         .processes
         .iter()
         .filter(|p| {
-            query.is_empty()
-                || p.name.to_lowercase().contains(&query)
-                || p.pid.to_string().contains(&query)
+            query.is_empty() || p.name_lower.contains(&query) || p.pid.to_string().contains(&query)
         })
         .collect();
 
@@ -163,7 +221,7 @@ pub fn update(ui: &AppWindow, snap: &SystemSnapshot) {
 
     let sort_fn = |a: &&ProcessSample, b: &&ProcessSample| {
         let ord = match sort_col.as_str() {
-            "name" => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+            "name" => a.name_lower.cmp(&b.name_lower),
             "pid" => a.pid.cmp(&b.pid),
             "mem" => a.memory_bytes.cmp(&b.memory_bytes),
             "disk" => a.disk_bytes_per_sec.cmp(&b.disk_bytes_per_sec),
@@ -178,82 +236,87 @@ pub fn update(ui: &AppWindow, snap: &SystemSnapshot) {
     let mut rows: Vec<ProcessRow> = Vec::with_capacity(filtered.len() + 6);
 
     if grouped {
-        let custom_groups = Settings::load().custom_process_groups;
         let mut claimed_pids: HashSet<u32> = HashSet::new();
 
-        COLLAPSED.with(|c| {
-            let collapsed = c.borrow();
+        CUSTOM_GROUPS.with(|cg| {
+            COLLAPSED.with(|c| {
+                let custom_groups = cg.borrow();
+                let collapsed = c.borrow();
 
-            // 1) Custom user-defined groups first
-            for g in &custom_groups {
-                let pat = g.pattern.to_ascii_lowercase();
-                let mut items: Vec<&ProcessSample> = filtered
-                    .iter()
-                    .copied()
-                    .filter(|p| {
-                        !claimed_pids.contains(&p.pid)
-                            && (p.name.to_ascii_lowercase().contains(&pat)
-                                || p.exe_path.to_ascii_lowercase().contains(&pat))
-                    })
-                    .collect();
-                if items.is_empty() {
-                    continue;
-                }
-                for p in &items {
-                    claimed_pids.insert(p.pid);
-                }
-                let key = format!("custom:{}", g.name);
-                let is_col = collapsed.contains(&key);
-                rows.push(header_row(
-                    &key,
-                    &format!("{} ({})", g.name, items.len()),
-                    is_col,
-                    true,
-                ));
-                if !is_col {
-                    items.sort_by(sort_fn);
-                    for p in items {
-                        rows.push(to_row(p));
+                // 1) Custom user-defined groups first
+                for g in custom_groups.iter() {
+                    let pat = g.pattern.to_ascii_lowercase();
+                    let mut items: Vec<&ProcessSample> = filtered
+                        .iter()
+                        .copied()
+                        .filter(|p| {
+                            !claimed_pids.contains(&p.pid)
+                                && (p.name_lower.contains(&pat) || p.exe_lower.contains(&pat))
+                        })
+                        .collect();
+                    if items.is_empty() {
+                        continue;
+                    }
+                    for p in &items {
+                        claimed_pids.insert(p.pid);
+                    }
+                    let key = format!("custom:{}", g.name);
+                    let is_col = collapsed.contains(&key);
+                    rows.push(header_row(
+                        &key,
+                        &format!("{} ({})", g.name, items.len()),
+                        is_col,
+                        true,
+                    ));
+                    if !is_col {
+                        items.sort_by(sort_fn);
+                        for p in items {
+                            rows.push(to_row(p));
+                        }
                     }
                 }
-            }
 
-            // 2) Standard Windows groups
-            let app_pids = visible_app_pids();
-            let sys_root = std::env::var("SystemRoot")
-                .unwrap_or_default()
-                .to_ascii_lowercase();
+                // 2) Standard Windows groups (single pass classification)
+                let app_pids = visible_app_pids();
+                let sys_root = system_root_lower();
+                let mut apps = Vec::new();
+                let mut bg = Vec::new();
+                let mut win = Vec::new();
 
-            for (group, key) in [
-                (ProcessGroup::Apps, "sys:apps"),
-                (ProcessGroup::Background, "sys:bg"),
-                (ProcessGroup::Windows, "sys:win"),
-            ] {
-                let mut items: Vec<&ProcessSample> = filtered
-                    .iter()
-                    .copied()
-                    .filter(|p| {
-                        !claimed_pids.contains(&p.pid)
-                            && classify(p, &app_pids, &sys_root) == group
-                    })
-                    .collect();
-                if items.is_empty() {
-                    continue;
-                }
-                let is_col = collapsed.contains(key);
-                rows.push(header_row(
-                    key,
-                    &format!("{} ({})", group.label(), items.len()),
-                    is_col,
-                    false,
-                ));
-                if !is_col {
-                    items.sort_by(sort_fn);
-                    for p in items {
-                        rows.push(to_row(p));
+                for p in &filtered {
+                    if claimed_pids.contains(&p.pid) {
+                        continue;
+                    }
+                    match classify(p, &app_pids, sys_root) {
+                        ProcessGroup::Apps => apps.push(*p),
+                        ProcessGroup::Background => bg.push(*p),
+                        ProcessGroup::Windows => win.push(*p),
                     }
                 }
-            }
+
+                for (group, key, mut items) in [
+                    (ProcessGroup::Apps, "sys:apps", apps),
+                    (ProcessGroup::Background, "sys:bg", bg),
+                    (ProcessGroup::Windows, "sys:win", win),
+                ] {
+                    if items.is_empty() {
+                        continue;
+                    }
+                    let is_col = collapsed.contains(key);
+                    rows.push(header_row(
+                        key,
+                        &format!("{} ({})", group.label(), items.len()),
+                        is_col,
+                        false,
+                    ));
+                    if !is_col {
+                        items.sort_by(sort_fn);
+                        for p in items {
+                            rows.push(to_row(p));
+                        }
+                    }
+                }
+            });
         });
     } else {
         filtered.sort_by(sort_fn);
@@ -262,7 +325,11 @@ pub fn update(ui: &AppWindow, snap: &SystemSnapshot) {
         }
     }
 
-    state.set_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
+    MODEL.with(|m| {
+        if let Some(model) = m.borrow().as_ref() {
+            model.set_vec(rows);
+        }
+    });
 }
 
 fn header_row(key: &str, label: &str, collapsed: bool, is_custom: bool) -> ProcessRow {

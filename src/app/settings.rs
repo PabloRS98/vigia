@@ -3,17 +3,19 @@
 use crate::core::admin_task::{AdminAction, AdminRequest};
 use crate::core::elevation;
 use crate::core::integration::{is_autostart_enabled, is_installed_exe, set_autostart};
+use crate::core::sampler::SharedSampler;
 use crate::core::settings::{Settings, ThemeMode};
 use crate::core::updater::{UpdateInfo, check_for_update, download_and_install};
 use crate::{AppWindow, SettingsState, Theme};
 use slint::ComponentHandle;
 use std::cell::RefCell;
+use std::rc::Rc;
 
 thread_local! {
     static PENDING_UPDATE: RefCell<Option<UpdateInfo>> = const { RefCell::new(None) };
 }
 
-pub fn wire(ui: &AppWindow, settings: &Settings) {
+pub fn wire(ui: &AppWindow, settings: &Settings, sampler: Rc<SharedSampler>) {
     let st = ui.global::<SettingsState>();
     st.set_theme_index(match settings.theme {
         ThemeMode::System => 0,
@@ -46,10 +48,13 @@ pub fn wire(ui: &AppWindow, settings: &Settings) {
         if let Some(ui) = weak.upgrade() {
             ui.global::<Theme>().set_scheme_override(idx);
             ui.global::<SettingsState>().set_theme_index(idx);
+            let dark = ui.global::<Theme>().get_is_dark();
+            crate::apply_dwm_dark_titlebar(&ui, dark);
         }
     });
 
     let weak = ui.as_weak();
+    let sampler_freq = Rc::clone(&sampler);
     st.on_refresh_changed(move |idx| {
         let mut s = Settings::load();
         s.refresh_ms = match idx {
@@ -58,13 +63,10 @@ pub fn wire(ui: &AppWindow, settings: &Settings) {
             _ => 1000,
         };
         let _ = s.save();
+        sampler_freq.set_interval_ms(s.refresh_ms);
         if let Some(ui) = weak.upgrade() {
             ui.global::<SettingsState>().set_refresh_index(idx);
-            crate::app::show_toast(
-                &ui,
-                "info",
-                "Frecuencia guardada (se aplicará completamente al reiniciar)",
-            );
+            crate::app::show_toast(&ui, "success", "Frecuencia aplicada");
         }
     });
 
@@ -122,10 +124,12 @@ pub fn wire(ui: &AppWindow, settings: &Settings) {
     });
 
     let weak = ui.as_weak();
+    let sampler_bg = Rc::clone(&sampler);
     st.on_toggle_background_tracking(move |val| {
         let mut s = Settings::load();
         s.background_tracking = val;
         let _ = s.save();
+        sampler_bg.set_background_tracking(val);
         if let Some(ui) = weak.upgrade() {
             ui.global::<SettingsState>().set_background_tracking(val);
             crate::app::show_toast(

@@ -65,11 +65,7 @@ pub fn visible_app_pids() -> HashSet<u32> {
 pub fn classify(p: &ProcessSample, app_pids: &HashSet<u32>, system_root: &str) -> ProcessGroup {
     if app_pids.contains(&p.pid) {
         ProcessGroup::Apps
-    } else if !system_root.is_empty()
-        && p.exe_path
-            .to_ascii_lowercase()
-            .starts_with(system_root)
-    {
+    } else if !system_root.is_empty() && p.exe_lower.starts_with(system_root) {
         ProcessGroup::Windows
     } else {
         ProcessGroup::Background
@@ -88,7 +84,6 @@ pub fn kill_process(pid: u32) -> Result<()> {
     Ok(())
 }
 
-#[allow(dead_code)]
 /// Terminates a process and all its descendants found in `all`.
 pub fn kill_process_tree(root_pid: u32, all: &[ProcessSample]) -> Result<()> {
     let mut to_kill = vec![root_pid];

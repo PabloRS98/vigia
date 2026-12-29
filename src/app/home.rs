@@ -9,20 +9,27 @@ use crate::core::tweaks::engine::{TweakStatus, evaluate_status};
 use crate::core::tweaks::load_catalog;
 use crate::{AppWindow, HomeState, Nav};
 use slint::ComponentHandle;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static SCAN_RUNNING: AtomicBool = AtomicBool::new(false);
 
 #[derive(Default)]
 struct GaugeAnim {
     target_cpu: f32,
     disp_cpu: f32,
+    painted_cpu: f32,
     target_mem: f32,
     disp_mem: f32,
+    painted_mem: f32,
     target_disk: f32,
     disp_disk: f32,
+    painted_disk: f32,
 }
 
 thread_local! {
     static ANIM: RefCell<GaugeAnim> = RefCell::new(GaugeAnim::default());
+    static LAST_SEQ: Cell<u64> = const { Cell::new(0) };
 }
 
 pub fn wire(ui: &AppWindow) {
@@ -56,9 +63,13 @@ pub fn refresh_summary(ui: &AppWindow) {
     st.set_privacy_text(format!("{priv_applied} / {}", priv_items.len()).into());
     st.set_startup_text(format!("{enabled} habilitados").into());
 
+    if SCAN_RUNNING.swap(true, Ordering::AcqRel) {
+        return;
+    }
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let bytes = scan_recommended_bytes();
+        SCAN_RUNNING.store(false, Ordering::Release);
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(ui) = weak.upgrade() {
                 ui.global::<HomeState>()
@@ -72,6 +83,10 @@ pub fn update_metrics(ui: &AppWindow, snap: &SystemSnapshot) {
     if ui.global::<Nav>().get_current_page() != "home" {
         return;
     }
+    if snap.seq == LAST_SEQ.with(|s| s.get()) {
+        return;
+    }
+    LAST_SEQ.with(|s| s.set(snap.seq));
     let disk_pct = snap
         .disks
         .iter()
@@ -161,15 +176,33 @@ fn ease(disp: &mut f32, target: f32) -> bool {
 }
 
 fn push_gauges(ui: &AppWindow) {
-    let (cpu, mem, disk) = ANIM.with(|c| {
-        let a = c.borrow();
-        (a.disp_cpu, a.disp_mem, a.disp_disk)
+    let (u_cpu, cpu, u_mem, mem, u_disk, disk) = ANIM.with(|c| {
+        let mut a = c.borrow_mut();
+        let uc = (a.disp_cpu - a.painted_cpu).abs() >= 0.1 || a.painted_cpu == 0.0;
+        let um = (a.disp_mem - a.painted_mem).abs() >= 0.1 || a.painted_mem == 0.0;
+        let ud = (a.disp_disk - a.painted_disk).abs() >= 0.1 || a.painted_disk == 0.0;
+        if uc {
+            a.painted_cpu = a.disp_cpu;
+        }
+        if um {
+            a.painted_mem = a.disp_mem;
+        }
+        if ud {
+            a.painted_disk = a.disp_disk;
+        }
+        (uc, a.disp_cpu, um, a.disp_mem, ud, a.disp_disk)
     });
     let st = ui.global::<HomeState>();
-    st.set_cpu_text(format_percent(cpu).into());
-    st.set_cpu_arc(donut_arc_path(cpu).into());
-    st.set_mem_text(format_percent(mem).into());
-    st.set_mem_arc(donut_arc_path(mem).into());
-    st.set_disk_text(format_percent(disk).into());
-    st.set_disk_arc(donut_arc_path(disk).into());
+    if u_cpu {
+        st.set_cpu_text(format_percent(cpu).into());
+        st.set_cpu_arc(donut_arc_path(cpu).into());
+    }
+    if u_mem {
+        st.set_mem_text(format_percent(mem).into());
+        st.set_mem_arc(donut_arc_path(mem).into());
+    }
+    if u_disk {
+        st.set_disk_text(format_percent(disk).into());
+        st.set_disk_arc(donut_arc_path(disk).into());
+    }
 }
