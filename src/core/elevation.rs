@@ -1,9 +1,15 @@
 //! UAC elevation helpers: token check, relaunch as admin, and running batched AdminRequests.
 
 use crate::core::admin_task::{AdminRequest, AdminResponse, execute_request};
+use crate::core::settings::Settings;
 use crate::core::winutil::to_wide;
 use anyhow::{Context, Result};
+use std::collections::hash_map::RandomState;
+use std::hash::BuildHasher;
+use std::os::windows::fs::MetadataExt;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 use windows::core::{PCWSTR, w};
 use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, HANDLE};
 use windows::Win32::Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation};
@@ -12,6 +18,9 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
 use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNORMAL};
+
+const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+static IPC_SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, thiserror::Error)]
 #[error("Operación cancelada")]
@@ -66,16 +75,43 @@ pub fn relaunch_as_admin() -> Result<()> {
     Ok(())
 }
 
+/// Executes an AdminRequest on a background thread so the UI thread is never blocked.
+pub fn run_elevated_async<F>(req: AdminRequest, on_done: F)
+where
+    F: FnOnce(Result<AdminResponse>) + Send + 'static,
+{
+    std::thread::spawn(move || {
+        let res = run_elevated(&req);
+        on_done(res);
+    });
+}
+
+fn ensure_safe_ipc_dir() -> Result<PathBuf> {
+    let ipc_dir = Settings::data_dir().join("ipc");
+    std::fs::create_dir_all(&ipc_dir)?;
+    let meta = std::fs::symlink_metadata(&ipc_dir)
+        .context("No se pudo verificar el directorio IPC")?;
+    if meta.file_type().is_symlink() || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+        anyhow::bail!("El directorio IPC no es seguro (enlace simbólico o punto de unión detectado)");
+    }
+    Ok(ipc_dir)
+}
+
 /// Executes an AdminRequest in-process if already elevated, or via a single UAC prompt.
 pub fn run_elevated(req: &AdminRequest) -> Result<AdminResponse> {
     if is_elevated() {
         return Ok(execute_request(req));
     }
 
-    let temp_dir = std::env::temp_dir().join("Vigia");
-    std::fs::create_dir_all(&temp_dir)?;
-    let stamp = chrono::Utc::now().timestamp_millis();
-    let req_path: PathBuf = temp_dir.join(format!("task-{stamp}.json"));
+    let ipc_dir = ensure_safe_ipc_dir()?;
+    let pid = std::process::id();
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let seq = IPC_SEQ.fetch_add(1, Ordering::Relaxed);
+    let rand = RandomState::new().hash_one((pid, nanos, seq));
+    let req_path: PathBuf = ipc_dir.join(format!("task-{pid}-{nanos}-{rand:016x}.json"));
     let res_path: PathBuf = req_path.with_extension("result.json");
 
     std::fs::write(&req_path, serde_json::to_string_pretty(req)?)?;

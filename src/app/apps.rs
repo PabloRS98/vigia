@@ -139,7 +139,7 @@ pub fn wire(ui: &AppWindow) {
             let cmds: Vec<String> = WIN32.with(|w| {
                 w.borrow()
                     .iter()
-                    .filter(|a| selected.contains(&a.key_name))
+                    .filter(|a| selected.contains(&a.id))
                     .map(|a| {
                         build_uninstall_command(
                             &a.uninstall_string,
@@ -225,12 +225,12 @@ pub fn push_rows(ui: &AppWindow) {
                     if sort_desc { ord.reverse() } else { ord }
                 });
                 for a in items {
-                    let is_chk = checked.contains(&a.key_name);
+                    let is_chk = checked.contains(&a.id);
                     if is_chk {
                         sel += 1;
                     }
                     list.push(AppRow {
-                        id: a.key_name.clone().into(),
+                        id: a.id.clone().into(),
                         name: a.display_name.clone().into(),
                         publisher: a.publisher.clone().into(),
                         version: a.version.clone().into(),

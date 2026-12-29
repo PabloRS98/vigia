@@ -2,7 +2,9 @@
 
 use crate::core::admin_task::{AdminAction, AdminRequest};
 use crate::core::elevation;
-use crate::core::integration::{is_autostart_enabled, is_installed_exe, set_autostart};
+use crate::core::integration::{
+    is_autostart_enabled, is_installed_exe, is_taskmgr_replaced, set_autostart,
+};
 use crate::core::sampler::SharedSampler;
 use crate::core::settings::{Settings, ThemeMode};
 use crate::core::updater::{UpdateInfo, check_for_update, download_and_install};
@@ -28,7 +30,7 @@ pub fn wire(ui: &AppWindow, settings: &Settings, sampler: Rc<SharedSampler>) {
         _ => 1,
     });
     st.set_restore_point_before_changes(settings.restore_point_before_changes);
-    st.set_replace_taskmgr(settings.replace_taskmgr);
+    st.set_replace_taskmgr(is_taskmgr_replaced());
     st.set_start_with_windows(is_autostart_enabled());
     st.set_background_tracking(settings.background_tracking);
     st.set_advanced_mode(settings.advanced_mode);
@@ -178,9 +180,9 @@ pub fn wire(ui: &AppWindow, settings: &Settings, sampler: Rc<SharedSampler>) {
         st.set_update_status(format!("Descargando Vigía v{}…", info.version).into());
 
         let weak_bg = ui.as_weak();
-        let url = info.download_url.clone();
+        let info_clone = info.clone();
         std::thread::spawn(move || {
-            let res = download_and_install(&url);
+            let res = download_and_install(&info_clone);
             let _ = slint::invoke_from_event_loop(move || match res {
                 Ok(true) => {
                     let _ = slint::quit_event_loop();
@@ -219,26 +221,32 @@ pub fn wire(ui: &AppWindow, settings: &Settings, sampler: Rc<SharedSampler>) {
         let req = AdminRequest {
             actions: vec![AdminAction::TaskMgrReplace { enable: val, exe }],
         };
-        match elevation::run_elevated(&req) {
-            Ok(resp) => {
-                let ok = resp.results.first().map(|r| r.ok).unwrap_or(false);
-                let msg = resp
-                    .results
-                    .first()
-                    .map(|r| r.message.clone())
-                    .unwrap_or_default();
-                if ok {
-                    let mut s = Settings::load();
-                    s.replace_taskmgr = val;
-                    let _ = s.save();
-                    ui.global::<SettingsState>().set_replace_taskmgr(val);
-                    crate::app::show_toast(&ui, "success", &msg);
-                } else {
-                    crate::app::show_toast(&ui, "error", &msg);
+        let weak_bg = ui.as_weak();
+        elevation::run_elevated_async(req, move |res| {
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(ui) = weak_bg.upgrade() else { return };
+                match res {
+                    Ok(resp) => {
+                        let ok = resp.results.first().map(|r| r.ok).unwrap_or(false);
+                        let msg = resp
+                            .results
+                            .first()
+                            .map(|r| r.message.clone())
+                            .unwrap_or_default();
+                        if ok {
+                            let mut s = Settings::load();
+                            s.replace_taskmgr = val;
+                            let _ = s.save();
+                            ui.global::<SettingsState>().set_replace_taskmgr(val);
+                            crate::app::show_toast(&ui, "success", &msg);
+                        } else {
+                            crate::app::show_toast(&ui, "error", &msg);
+                        }
+                    }
+                    Err(e) => crate::app::show_toast(&ui, "error", &e.to_string()),
                 }
-            }
-            Err(e) => crate::app::show_toast(&ui, "error", &e.to_string()),
-        }
+            });
+        });
     });
 }
 

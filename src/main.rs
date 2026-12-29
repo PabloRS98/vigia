@@ -152,16 +152,8 @@ fn main() {
         });
     }
 
-    // Confirm dialog cancel wiring.
-    {
-        let confirm = ui.global::<Confirm>();
-        let weak = ui.as_weak();
-        confirm.on_cancelled(move || {
-            if let Some(ui) = weak.upgrade() {
-                ui.global::<Confirm>().set_open(false);
-            }
-        });
-    }
+    // Confirm dialog wiring.
+    app::wire_confirm(&ui);
 
     // Wire page handlers.
     app::home::wire(&ui);

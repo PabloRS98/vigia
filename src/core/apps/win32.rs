@@ -8,6 +8,8 @@ use winreg::{HKEY, RegKey};
 #[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub struct Win32App {
+    /// Composite unique ID (`HKLM64\<key>`, `HKLM32\<key>`, or `HKCU\<key>`).
+    pub id: String,
     pub key_name: String,
     pub display_name: String,
     pub publisher: String,
@@ -28,18 +30,21 @@ pub fn list_win32_apps() -> Vec<Win32App> {
     read_uninstall_key(
         HKEY_LOCAL_MACHINE,
         "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
+        "HKLM64",
         "Sistema",
         &mut apps,
     );
     read_uninstall_key(
         HKEY_LOCAL_MACHINE,
         "SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
+        "HKLM32",
         "Sistema",
         &mut apps,
     );
     read_uninstall_key(
         HKEY_CURRENT_USER,
         "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
+        "HKCU",
         "Usuario",
         &mut apps,
     );
@@ -51,7 +56,13 @@ pub fn list_win32_apps() -> Vec<Win32App> {
     apps
 }
 
-fn read_uninstall_key(hive: HKEY, subkey: &str, scope: &str, out: &mut Vec<Win32App>) {
+fn read_uninstall_key(
+    hive: HKEY,
+    subkey: &str,
+    hive_tag: &str,
+    scope: &str,
+    out: &mut Vec<Win32App>,
+) {
     let root = RegKey::predef(hive);
     let Ok(parent) = root.open_subkey_with_flags(subkey, KEY_READ) else {
         return;
@@ -96,6 +107,7 @@ fn read_uninstall_key(hive: HKEY, subkey: &str, scope: &str, out: &mut Vec<Win32
         let last_used_label = format_age(days_since_use);
 
         out.push(Win32App {
+            id: format!("{hive_tag}\\{name}"),
             key_name: name,
             display_name,
             publisher,

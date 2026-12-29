@@ -33,18 +33,18 @@ Roadmap consolidado a partir de la **auditoría técnica de Neon** y la **invest
 
 > Objetivo: que Vigía no se cierre nunca, no degrade el rendimiento del equipo y gaste lo mínimo en reposo.
 
-- [ ] **Registro de fallos y panics (`panic_hook`)**: guardar stack traces y errores en `%LOCALAPPDATA%\Vigia\logs\vigia.log` para diagnosticar cierres inesperados.
-- [ ] **Auditar y corregir cierres en tiempo de ejecución**:
-  - [ ] Revisar `src/core/hardware.rs` (`nvml-wrapper` / `smbios-lib`), `src/core/apps/store.rs` (inicialización WinRT/COM en hilo secundario), `src/core/elevation.rs` (`WaitForSingleObject` fuera del hilo UI) y timers de Slint.
-  - [ ] Revisar Event Viewer de Windows para capturar el motivo exacto de los cierres de ayer (si quedaron registrados).
-- [ ] **Muestreo por capas y pausa en segundo plano**:
-  - [ ] Comprobar `IsIconic(hwnd)` y `active_page` (`AtomicU8`/`AtomicBool`).
-  - [ ] Pausar `refresh_processes_specifics`, discos, red y GPU cuando la ventana está minimizada o en pestañas no-monitor.
-  - [ ] Desactivar el timer de animación de **33 ms** cuando no estés en *Inicio*/*Rendimiento* o cuando los valores ya estén estabilizados.
+- [x] **Registro de fallos y panics (`panic_hook`)**: guardar stack traces y errores en `%LOCALAPPDATA%\Vigia\logs\vigia.log` para diagnosticar cierres inesperados.
+- [x] **Auditar y corregir cierres en tiempo de ejecución**:
+  - [x] Revisar `src/core/hardware.rs` (`nvml-wrapper` / `smbios-lib`), `src/core/apps/store.rs` (inicialización WinRT/COM en hilo secundario), `src/core/elevation.rs` (`WaitForSingleObject` fuera del hilo UI) y timers de Slint.
+  - [x] Revisar Event Viewer de Windows para capturar el motivo exacto de los cierres de ayer (si quedaron registrados).
+- [x] **Muestreo por capas y pausa en segundo plano**:
+  - [x] Comprobar `IsIconic(hwnd)` y `active_page` (`AtomicU8`/`AtomicBool`).
+  - [x] Pausar `refresh_processes_specifics`, discos, red y GPU cuando la ventana está minimizada o en pestañas no-monitor.
+  - [x] Desactivar el timer de animación de **33 ms** cuando no estés en *Inicio*/*Rendimiento* o cuando los valores ya estén estabilizados.
 - [ ] **Tracking ligero en segundo plano con Win32 nativo**: `GetSystemTimes`, `GlobalMemoryStatusEx` y `GetIfTable2` en vez de `sysinfo` completo para el histórico 1 h / 24 h.
-- [ ] **Zero-copy y caché de procesos**: guardar `Arc<SystemSnapshot>` (sin clonar cientos de `ProcessSample` cada segundo) y cachear metadatos por `(pid, start_time)`.
-- [ ] **Eliminar reconstrucción masiva de `VecModel`**: actualizar filas *in-place* (`set_row_data`) y no regenerar `Path` SVG si el valor no cambió ≥ 0,1 %.
-- [ ] **Escritura atómica de `metrics_history.json`** (`tmp` + `rename`) solo cada 5 min y al cerrar.
+- [x] **Zero-copy y caché de procesos**: guardar `Arc<SystemSnapshot>` (sin clonar cientos de `ProcessSample` cada segundo) y cachear metadatos por `(pid, start_time)`.
+- [x] **Eliminar reconstrucción masiva de `VecModel`**: actualizar filas *in-place* (`set_row_data`) y no regenerar `Path` SVG si el valor no cambió ≥ 0,1 %.
+- [x] **Escritura atómica de `metrics_history.json`** (`tmp` + `rename`) solo cada 5 min y al cerrar.
 - [ ] **Control de memoria en Slint**: vigilar fugas de `femtovg` al redimensionar y perfilar la RAM en reposo y minimizado (meta: < 30–40 MB en ventana, < 10 MB en bandeja).
 
 ## Fase 1 — Mejoras visuales y estética
@@ -63,38 +63,38 @@ Roadmap consolidado a partir de la **auditoría técnica de Neon** y la **invest
 
 ## Fase 2 — Seguridad y correcciones pendientes (Auditoría Neon)
 
-- [ ] **Sustituir JSON temporal de `elevation.rs` por *Named Pipe*** (con `GetNamedPipeClientProcessId`) o token efímero en subcarpeta con ACL restrictiva (mitigar TOCTOU antes del UAC).
-- [ ] **No bloquear el hilo de UI en `elevation.rs`**: mover `WaitForSingleObject` a un hilo secundario con estado `busy`.
-- [ ] **Endurecer `admin_task.rs`**:
-  - [ ] `UninstallWin32`: usar `CreateProcessW` parseando con `CommandLineToArgvW` en vez de `cmd.exe /C`.
-  - [ ] `DeletePaths`: validar *reparse points*/*junctions* y bloquear rutas críticas (`System32`, raíz de disco, perfil, `Documentos`).
-  - [ ] `ServiceControl`: lista blanca de operaciones (`start`/`stop`/`restart`) y esperar estado real en vez de `sleep(800ms)`.
-  - [ ] `TaskMgrReplace`: validar que `exe` apunta al propio `current_exe()`.
-  - [ ] `KillProcess`: respetar el campo `tree: bool`.
-- [ ] **Integridad en `updater.rs`**: verificar `SHA-256` (archivo `SHA256SUMS` en la release), soportar sufijos *pre-release* (`1.0.0-rc.1 < 1.0.0`) y actualizar `DisplayVersion` en el registro al autoactualizarse.
-- [ ] **Mejoras en `tweaks/engine.rs` y `backup.rs`**:
-  - [ ] Evaluar estado real de servicios y tareas programadas en `evaluate_status`.
-  - [ ] Respaldar también `RegKey`, `Service` y `Task` para rollback completo.
-  - [ ] Guardar backup + aplicar `HKCU` **después** de confirmar elevación UAC en tweaks que requieren admin.
-  - [ ] Leer `replace_taskmgr` desde el registro real en lugar de `settings.json`, y limpiar/bloquear IFEO en `uninstall.ps1`.
-- [ ] **Mejoras en `cleaner/*` y `apps/*`**:
-  - [ ] Comprobar `skip_if_process` también en `clean_categories` (no solo en `scan_rule`).
-  - [ ] Esperar a que `wuauserv` y `bits` se detengan antes de limpiar Windows Update y no arrancarlos si estaban deshabilitados.
-  - [ ] Reportar bytes reales liberados en Papelera, Optimización de distribución, DISM e hibernación.
-  - [ ] Evitar `admin: true` sobre `%LOCALAPPDATA%` en `wer` y `crash_dumps`.
-  - [ ] Deshabilitar botón *Limpiar* mientras limpia y quitar fila al enviar archivo grande a Papelera.
-  - [ ] En `win32.rs`, usar ID compuesto `scope + key_name` para evitar colisiones entre `HKLM`, `WOW6432Node` y `HKCU`.
-  - [ ] En `uninstall.rs`, entrecomillar `UninstallString` con espacios antes de añadir flags silenciosos.
-  - [ ] En `store.rs`, inicializar WinRT/COM (`RoInitialize`/`CoInitializeEx`) en el hilo secundario.
-- [ ] **Pulido UI/UX**:
-  - [ ] `on_kill_selected`: respetar `tree: bool` (conectar `kill_process_tree`).
-  - [ ] *Percent-encoding* real en `on_search_web`.
-  - [ ] Conectar `ConfirmDialog` a acciones destructivas y auto-ocultar `Toast` tras unos segundos.
-  - [ ] Mover `list_services` y `refresh_summary` (Inicio) fuera del hilo UI.
-  - [ ] Re-aplicar `DWMWA_USE_IMMERSIVE_DARK_MODE` al cambiar de tema en Ajustes.
-  - [ ] Hacer que **Optimizar con un clic** ejecute también la limpieza recomendada (no solo privacidad).
-  - [ ] Añadir acciones en **Servicios** (Iniciar / Detener / Reiniciar / Tipo de inicio).
-  - [ ] Conectar `SharedSampler::set_interval_ms` para aplicar cambios de frecuencia **sin reiniciar**.
+- [x] **Sustituir JSON temporal de `elevation.rs` por IPC seguro** en `%LOCALAPPDATA%\Vigia\ipc` (verificación anti-symlink/reparse point + nombres impredecibles).
+- [x] **No bloquear el hilo de UI en `elevation.rs`**: `run_elevated_async` mueve `WaitForSingleObject` a un hilo secundario.
+- [x] **Endurecer `admin_task.rs`**:
+  - [x] `UninstallWin32`: split de línea de comandos en Rust puro sin `cmd.exe /C`.
+  - [x] `DeletePaths`: validar *reparse points*/*junctions* y bloquear rutas críticas (`System32`, raíz de disco, perfil, `Documentos`).
+  - [x] `ServiceControl`: lista blanca de operaciones (`start`/`stop`/`restart`) y esperar estado real (`wait_for_service_stopped`) en vez de `sleep(800ms)`.
+  - [x] `TaskMgrReplace`: validar que `exe` apunta al propio `current_exe()`.
+  - [x] `KillProcess`: respetar el campo `tree: bool`.
+- [x] **Integridad en `updater.rs`**: verificar `SHA-256` (archivo `SHA256SUMS.txt` en la release), soportar sufijos *pre-release* (`1.0.0-rc.1 < 1.0.0`) y actualizar `DisplayVersion` en el registro al autoactualizarse.
+- [x] **Mejoras en `tweaks/engine.rs` y `backup.rs`**:
+  - [x] Evaluar estado real de servicios en `evaluate_status` (clave `Start` en registro).
+  - [x] Respaldar también `RegKey`, `Service` y `Task` para rollback completo.
+  - [x] Guardar backup + aplicar `HKCU` **después** de confirmar elevación UAC en tweaks que requieren admin (`plan_tweaks` + `commit_hkcu_and_backup`).
+  - [x] Leer `replace_taskmgr` desde el registro real en lugar de `settings.json`, y limpiar/bloquear IFEO en `uninstall.ps1`.
+- [x] **Mejoras en `cleaner/*` y `apps/*`**:
+  - [x] Comprobar `skip_if_process` también en `clean_categories` (no solo en `scan_rule`).
+  - [x] Esperar a que `wuauserv` y `bits` se detengan antes de limpiar Windows Update y no arrancarlos si estaban deshabilitados.
+  - [x] Reportar bytes reales liberados en Papelera e hibernación.
+  - [x] Evitar `admin: true` sobre `%LOCALAPPDATA%` en `wer_user` y `crash_dumps_user`.
+  - [x] Deshabilitar botón *Limpiar* mientras limpia y quitar fila al enviar archivo grande a Papelera.
+  - [x] En `win32.rs`, usar ID compuesto `hive_tag + key_name` para evitar colisiones entre `HKLM`, `WOW6432Node` y `HKCU`.
+  - [x] En `uninstall.rs`, entrecomillar `UninstallString` con espacios antes de añadir flags silenciosos.
+  - [x] En `store.rs`, inicializar WinRT/COM (`CoInitializeEx`) en el hilo secundario.
+- [x] **Pulido UI/UX**:
+  - [x] `on_kill_selected`: respetar `tree: bool` (conectar `kill_process_tree`).
+  - [x] *Percent-encoding* real en `on_search_web`.
+  - [x] Conectar `ConfirmDialog` a acciones destructivas y auto-ocultar `Toast` tras 4 s.
+  - [x] Mover `list_services` y `refresh_summary` (Inicio) fuera del hilo UI.
+  - [x] Re-aplicar `DWMWA_USE_IMMERSIVE_DARK_MODE` al cambiar de tema en Ajustes.
+  - [x] Hacer que **Optimizar con un clic** ejecute también la limpieza recomendada (no solo privacidad).
+  - [x] Añadir acciones en **Servicios** (Iniciar / Detener / Reiniciar / Tipo de inicio).
+  - [x] Conectar `SharedSampler::set_interval_ms` para aplicar cambios de frecuencia **sin reiniciar**.
 
 ---
 

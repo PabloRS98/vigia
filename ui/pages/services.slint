@@ -14,8 +14,13 @@ export global ServicesState {
     in-out property <[ServiceRow]> rows: [];
     in-out property <int> count: 0;
     in-out property <bool> hide-windows: false;
+    in-out property <string> selected-name: "";
+    in-out property <bool> selected-running: false;
     callback refresh();
     callback toggle-hide-windows(bool);
+    callback select-service(string, bool);
+    callback control-service(string);
+    callback set-start-type(string);
 }
 
 export component ServicesPage inherits VerticalLayout {
@@ -81,6 +86,14 @@ export component ServicesPage inherits VerticalLayout {
                 vertical-stretch: 1;
                 for svc in ServicesState.rows : Rectangle {
                     height: 36px;
+                    background: svc.name == ServicesState.selected-name
+                        ? Theme.accent-soft
+                        : (row-touch.has-hover ? Theme.surface-alt : transparent);
+                    row-touch := TouchArea {
+                        clicked => {
+                            ServicesState.select-service(svc.name, svc.is-running);
+                        }
+                    }
                     Rectangle {
                         y: parent.height - 1px;
                         width: parent.width;
@@ -127,6 +140,67 @@ export component ServicesPage inherits VerticalLayout {
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+
+    // Action bar for selected service
+    Rectangle {
+        height: 48px;
+        background: Theme.surface;
+        border-radius: Theme.radius;
+        border-width: 1px;
+        border-color: Theme.border;
+
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            spacing: 8px;
+            alignment: space-between;
+
+            Text {
+                text: ServicesState.selected-name == ""
+                    ? @tr("Selecciona un servicio para ver las acciones")
+                    : ServicesState.selected-name;
+                font-size: 13px;
+                font-weight: ServicesState.selected-name == "" ? 400 : 600;
+                color: ServicesState.selected-name == "" ? Theme.text-muted : Theme.text;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            HorizontalLayout {
+                spacing: 6px;
+                Button {
+                    text: @tr("Iniciar");
+                    enabled: ServicesState.selected-name != "" && !ServicesState.selected-running;
+                    clicked => { ServicesState.control-service("start"); }
+                }
+                Button {
+                    text: @tr("Detener");
+                    enabled: ServicesState.selected-name != "" && ServicesState.selected-running;
+                    clicked => { ServicesState.control-service("stop"); }
+                }
+                Button {
+                    text: @tr("Reiniciar");
+                    enabled: ServicesState.selected-name != "";
+                    clicked => { ServicesState.control-service("restart"); }
+                }
+                Button {
+                    text: @tr("Automático");
+                    enabled: ServicesState.selected-name != "";
+                    clicked => { ServicesState.set-start-type("auto"); }
+                }
+                Button {
+                    text: @tr("Manual");
+                    enabled: ServicesState.selected-name != "";
+                    clicked => { ServicesState.set-start-type("demand"); }
+                }
+                Button {
+                    text: @tr("Deshabilitar");
+                    enabled: ServicesState.selected-name != "";
+                    clicked => { ServicesState.set-start-type("disabled"); }
                 }
             }
         }

@@ -44,36 +44,57 @@ pub fn wire(ui: &AppWindow) {
     ui.global::<HomeState>().on_one_click_optimize(move || {
         if let Some(ui) = weak.upgrade() {
             crate::app::tweaks::apply_recommended_privacy(&ui);
+            let user_ids: Vec<String> = crate::core::cleaner::rules::rules()
+                .iter()
+                .filter(|r| r.recommended && !r.admin)
+                .map(|r| r.id.to_string())
+                .collect();
+            if !user_ids.is_empty() {
+                let weak_bg = ui.as_weak();
+                std::thread::spawn(move || {
+                    let s = crate::core::cleaner::clean::clean_categories(&user_ids);
+                    let freed = format_bytes(s.bytes_freed);
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = weak_bg.upgrade() {
+                            crate::app::show_toast(
+                                &ui,
+                                "success",
+                                &format!("Limpieza rápida completada: {freed} liberados"),
+                            );
+                            refresh_summary(&ui);
+                        }
+                    });
+                });
+            }
         }
     });
 }
 
 pub fn refresh_summary(ui: &AppWindow) {
-    let catalog = load_catalog();
-    let priv_items: Vec<_> = catalog.iter().filter(|t| t.category == "privacy").collect();
-    let priv_applied = priv_items
-        .iter()
-        .filter(|t| evaluate_status(t) == TweakStatus::Applied)
-        .count();
-
-    let startup = list_startup_items();
-    let enabled = startup.iter().filter(|s| s.enabled).count();
-
-    let st = ui.global::<HomeState>();
-    st.set_privacy_text(format!("{priv_applied} / {}", priv_items.len()).into());
-    st.set_startup_text(format!("{enabled} habilitados").into());
-
     if SCAN_RUNNING.swap(true, Ordering::AcqRel) {
         return;
     }
     let weak = ui.as_weak();
     std::thread::spawn(move || {
+        let catalog = load_catalog();
+        let priv_items: Vec<_> = catalog.iter().filter(|t| t.category == "privacy").collect();
+        let priv_applied = priv_items
+            .iter()
+            .filter(|t| evaluate_status(t) == TweakStatus::Applied)
+            .count();
+        let priv_total = priv_items.len();
+
+        let startup = list_startup_items();
+        let enabled = startup.iter().filter(|s| s.enabled).count();
+
         let bytes = scan_recommended_bytes();
         SCAN_RUNNING.store(false, Ordering::Release);
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(ui) = weak.upgrade() {
-                ui.global::<HomeState>()
-                    .set_reclaimable_text(format_bytes(bytes).into());
+                let st = ui.global::<HomeState>();
+                st.set_privacy_text(format!("{priv_applied} / {priv_total}").into());
+                st.set_startup_text(format!("{enabled} habilitados").into());
+                st.set_reclaimable_text(format_bytes(bytes).into());
             }
         });
     });

@@ -2,6 +2,8 @@
 
 use crate::core::cleaner::glob::{CleanTarget, expand_pattern, is_older_than};
 use crate::core::cleaner::rules::{CleanKind, CleanRule, find_rule};
+use crate::core::cleaner::scan::{query_recycle_bin, running_process_names};
+use crate::core::services::{query_service_running, wait_for_service_stopped};
 use crate::core::winutil::{run_hidden, run_powershell};
 use std::path::Path;
 use walkdir::WalkDir;
@@ -20,10 +22,19 @@ pub struct CleanSummary {
 /// Cleans the specified category IDs in the current privilege context.
 pub fn clean_categories(ids: &[String]) -> CleanSummary {
     let mut total = CleanSummary::default();
+    let running = running_process_names();
     for id in ids {
         let Some(rule) = find_rule(id) else {
             continue;
         };
+        let proc_running = rule
+            .skip_if_process
+            .iter()
+            .any(|p| running.contains(&p.to_ascii_lowercase()));
+        if proc_running {
+            total.notes.push(format!("Omitido (en ejecución): {}", rule.name));
+            continue;
+        }
         let s = clean_rule(rule);
         total.bytes_freed = total.bytes_freed.saturating_add(s.bytes_freed);
         total.files_removed = total.files_removed.saturating_add(s.files_removed);
@@ -38,6 +49,7 @@ fn clean_rule(rule: &CleanRule) -> CleanSummary {
         CleanKind::Files => clean_patterns(rule),
         CleanKind::RecycleBin => {
             let mut s = CleanSummary::default();
+            let (before_bytes, before_count, _) = query_recycle_bin();
             let res = unsafe {
                 SHEmptyRecycleBinW(
                     None,
@@ -46,6 +58,8 @@ fn clean_rule(rule: &CleanRule) -> CleanSummary {
                 )
             };
             if res.is_ok() {
+                s.bytes_freed = s.bytes_freed.saturating_add(before_bytes);
+                s.files_removed = s.files_removed.saturating_add(before_count);
                 s.notes.push("Papelera vaciada".into());
             } else {
                 s.notes.push("Papelera ya vacía o sin acceso".into());
@@ -53,11 +67,23 @@ fn clean_rule(rule: &CleanRule) -> CleanSummary {
             s
         }
         CleanKind::WindowsUpdate => {
-            let _ = run_hidden("sc.exe", &["stop", "wuauserv"]);
-            let _ = run_hidden("sc.exe", &["stop", "bits"]);
+            let wu_was_running = query_service_running("wuauserv") == Some(true);
+            let bits_was_running = query_service_running("bits") == Some(true);
+            if wu_was_running {
+                let _ = run_hidden("sc.exe", &["stop", "wuauserv"]);
+                let _ = wait_for_service_stopped("wuauserv", 8_000);
+            }
+            if bits_was_running {
+                let _ = run_hidden("sc.exe", &["stop", "bits"]);
+                let _ = wait_for_service_stopped("bits", 8_000);
+            }
             let s = clean_patterns(rule);
-            let _ = run_hidden("sc.exe", &["start", "wuauserv"]);
-            let _ = run_hidden("sc.exe", &["start", "bits"]);
+            if wu_was_running {
+                let _ = run_hidden("sc.exe", &["start", "wuauserv"]);
+            }
+            if bits_was_running {
+                let _ = run_hidden("sc.exe", &["start", "bits"]);
+            }
             s
         }
         CleanKind::DeliveryOpt => {
@@ -80,9 +106,15 @@ fn clean_rule(rule: &CleanRule) -> CleanSummary {
         }
         CleanKind::DisableHibernation => {
             let mut s = CleanSummary::default();
+            let sys_drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+            let hiber_path = Path::new(&sys_drive).join("hiberfil.sys");
+            let before = std::fs::metadata(&hiber_path).map(|m| m.len()).unwrap_or(0);
             match run_hidden("powercfg", &["/h", "off"]) {
                 Ok(out) if out.status.success() => {
-                    s.notes.push("Hibernación desactivada".into())
+                    if before > 0 && !hiber_path.exists() {
+                        s.bytes_freed = s.bytes_freed.saturating_add(before);
+                    }
+                    s.notes.push("Hibernación desactivada".into());
                 }
                 _ => s.notes.push("No se pudo desactivar la hibernación".into()),
             }

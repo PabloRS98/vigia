@@ -1,5 +1,7 @@
-//! Wiring for the Services page.
+//! Wiring for the Services page (async enumeration + elevated control actions).
 
+use crate::core::admin_task::{AdminAction, AdminRequest};
+use crate::core::elevation;
 use crate::core::services::{ServiceInfo, list_services};
 use crate::{AppWindow, Nav, ServiceRow, ServicesState};
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -27,12 +29,96 @@ pub fn wire(ui: &AppWindow) {
             apply_filter(&ui);
         }
     });
+
+    let weak = ui.as_weak();
+    state.on_select_service(move |name, running| {
+        if let Some(ui) = weak.upgrade() {
+            let st = ui.global::<ServicesState>();
+            st.set_selected_name(name);
+            st.set_selected_running(running);
+        }
+    });
+
+    let weak = ui.as_weak();
+    state.on_control_service(move |op| {
+        let Some(ui) = weak.upgrade() else { return };
+        let name = ui.global::<ServicesState>().get_selected_name().to_string();
+        if name.is_empty() {
+            return;
+        }
+        let req = AdminRequest {
+            actions: vec![AdminAction::ServiceControl {
+                name,
+                op: op.to_string(),
+            }],
+        };
+        let weak_bg = ui.as_weak();
+        elevation::run_elevated_async(req, move |res| {
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(ui) = weak_bg.upgrade() else { return };
+                match res {
+                    Ok(resp) => {
+                        if let Some(r) = resp.results.first() {
+                            crate::app::show_toast(
+                                &ui,
+                                if r.ok { "success" } else { "error" },
+                                &r.message,
+                            );
+                        }
+                        refresh(&ui);
+                    }
+                    Err(e) => crate::app::show_toast(&ui, "warning", &e.to_string()),
+                }
+            });
+        });
+    });
+
+    let weak = ui.as_weak();
+    state.on_set_start_type(move |start| {
+        let Some(ui) = weak.upgrade() else { return };
+        let name = ui.global::<ServicesState>().get_selected_name().to_string();
+        if name.is_empty() {
+            return;
+        }
+        let req = AdminRequest {
+            actions: vec![AdminAction::ServiceStart {
+                name,
+                start: start.to_string(),
+            }],
+        };
+        let weak_bg = ui.as_weak();
+        elevation::run_elevated_async(req, move |res| {
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(ui) = weak_bg.upgrade() else { return };
+                match res {
+                    Ok(resp) => {
+                        if let Some(r) = resp.results.first() {
+                            crate::app::show_toast(
+                                &ui,
+                                if r.ok { "success" } else { "error" },
+                                &r.message,
+                            );
+                        }
+                        refresh(&ui);
+                    }
+                    Err(e) => crate::app::show_toast(&ui, "warning", &e.to_string()),
+                }
+            });
+        });
+    });
 }
 
 pub fn refresh(ui: &AppWindow) {
-    let all = list_services();
-    SERVICES.with(|cell| *cell.borrow_mut() = all);
-    apply_filter(ui);
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let all = list_services();
+        let _ = slint::invoke_from_event_loop(move || {
+            SERVICES.with(|cell| *cell.borrow_mut() = all);
+            if let Some(ui) = weak.upgrade() {
+                apply_filter(&ui);
+            }
+        });
+    });
 }
 
 pub fn apply_filter(ui: &AppWindow) {

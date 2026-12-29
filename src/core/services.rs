@@ -1,12 +1,53 @@
 //! Windows services enumeration via SCM APIs.
 
-use windows::core::PWSTR;
+use crate::core::winutil::to_wide;
+use windows::core::{PCWSTR, PWSTR};
 use windows::Win32::System::Services::{
     CloseServiceHandle, ENUM_SERVICE_STATUS_PROCESSW, EnumServicesStatusExW, OpenSCManagerW,
-    OpenServiceW, QUERY_SERVICE_CONFIGW, QueryServiceConfigW, SC_ENUM_PROCESS_INFO,
-    SC_MANAGER_ENUMERATE_SERVICE, SERVICE_AUTO_START, SERVICE_DEMAND_START, SERVICE_DISABLED,
-    SERVICE_QUERY_CONFIG, SERVICE_RUNNING, SERVICE_STATE_ALL, SERVICE_STOPPED, SERVICE_WIN32,
+    OpenServiceW, QUERY_SERVICE_CONFIGW, QueryServiceConfigW, QueryServiceStatus,
+    SC_ENUM_PROCESS_INFO, SC_MANAGER_CONNECT, SC_MANAGER_ENUMERATE_SERVICE, SERVICE_AUTO_START,
+    SERVICE_DEMAND_START, SERVICE_DISABLED, SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS,
+    SERVICE_RUNNING, SERVICE_STATE_ALL, SERVICE_STATUS, SERVICE_STOPPED, SERVICE_WIN32,
 };
+
+/// Queries whether a Windows service is currently running (`Some(true)`), stopped (`Some(false)`),
+/// or in transition / inaccessible (`None`).
+pub fn query_service_running(name: &str) -> Option<bool> {
+    let name_w = to_wide(name);
+    unsafe {
+        let scm = OpenSCManagerW(None, None, SC_MANAGER_CONNECT).ok()?;
+        let svc = OpenServiceW(scm, PCWSTR(name_w.as_ptr()), SERVICE_QUERY_STATUS).ok();
+        let res = svc.and_then(|h| {
+            let mut status = SERVICE_STATUS::default();
+            let ok = QueryServiceStatus(h, &mut status).is_ok();
+            let _ = CloseServiceHandle(h);
+            if !ok {
+                return None;
+            }
+            match status.dwCurrentState {
+                SERVICE_RUNNING => Some(true),
+                SERVICE_STOPPED => Some(false),
+                _ => None,
+            }
+        });
+        let _ = CloseServiceHandle(scm);
+        res
+    }
+}
+
+/// Polls a service until it reaches `SERVICE_STOPPED` or `timeout_ms` elapses.
+pub fn wait_for_service_stopped(name: &str, timeout_ms: u64) -> bool {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(timeout_ms);
+    loop {
+        if query_service_running(name) == Some(false) {
+            return true;
+        }
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+}
 
 #[allow(dead_code)]
 #[derive(Debug, Clone)]

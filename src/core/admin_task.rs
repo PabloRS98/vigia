@@ -2,14 +2,18 @@
 //! HKCU writes are NEVER performed here; they always run in the non-elevated UI process.
 
 use crate::core::cleaner::clean::clean_categories;
-use crate::core::processes::kill_process;
+use crate::core::processes::{kill_process, kill_process_tree_by_pid};
+use crate::core::services::wait_for_service_stopped;
 use crate::core::startup::approved_payload;
 use crate::core::winutil::{ps_quote, run_hidden, run_powershell};
 use serde::{Deserialize, Serialize};
+use std::os::windows::fs::MetadataExt;
 use std::path::Path;
 use winreg::RegKey;
 use winreg::enums::{HKEY_LOCAL_MACHINE, KEY_WRITE, RegType};
 use winreg::RegValue;
+
+const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RegOp {
@@ -145,10 +149,17 @@ fn execute_one(action: &AdminAction) -> ActionResult {
             }
         }
         AdminAction::ServiceControl { name, op } => {
+            if !matches!(op.as_str(), "start" | "stop" | "restart") {
+                return ActionResult {
+                    ok: false,
+                    message: format!("Operación de servicio no permitida: {op}"),
+                    details: None,
+                };
+            }
             let res = match op.as_str() {
                 "restart" => {
                     let _ = run_hidden("sc.exe", &["stop", name]);
-                    std::thread::sleep(std::time::Duration::from_millis(800));
+                    let _ = wait_for_service_stopped(name, 10_000);
                     run_hidden("sc.exe", &["start", name])
                 }
                 other => run_hidden("sc.exe", &[other, name]),
@@ -218,18 +229,25 @@ fn execute_one(action: &AdminAction) -> ActionResult {
                 },
             }
         }
-        AdminAction::KillProcess { pid, .. } => match kill_process(*pid) {
-            Ok(()) => ActionResult {
-                ok: true,
-                message: format!("Proceso {pid} finalizado"),
-                details: None,
-            },
-            Err(e) => ActionResult {
-                ok: false,
-                message: e.to_string(),
-                details: None,
-            },
-        },
+        AdminAction::KillProcess { pid, tree } => {
+            let res = if *tree {
+                kill_process_tree_by_pid(*pid)
+            } else {
+                kill_process(*pid)
+            };
+            match res {
+                Ok(()) => ActionResult {
+                    ok: true,
+                    message: format!("Proceso {pid} finalizado"),
+                    details: None,
+                },
+                Err(e) => ActionResult {
+                    ok: false,
+                    message: e.to_string(),
+                    details: None,
+                },
+            }
+        }
         AdminAction::StartupToggle { item, enabled } => {
             let subkey = match item.source.as_str() {
                 "hklm_run32" => "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run32",
@@ -259,7 +277,12 @@ fn execute_one(action: &AdminAction) -> ActionResult {
         AdminAction::UninstallWin32 { cmds } => {
             let mut ok_count = 0usize;
             for cmd in cmds {
-                let res = run_hidden("cmd.exe", &["/C", cmd]);
+                let parts = split_command_line(cmd);
+                let Some(exe) = parts.first() else {
+                    continue;
+                };
+                let args: Vec<&str> = parts[1..].iter().map(|s| s.as_str()).collect();
+                let res = run_hidden(exe, &args);
                 if matches!(res, Ok(out) if out.status.success()) {
                     ok_count += 1;
                 }
@@ -333,6 +356,24 @@ fn execute_one(action: &AdminAction) -> ActionResult {
             }
         }
         AdminAction::TaskMgrReplace { enable, exe } => {
+            if *enable {
+                let cur = std::env::current_exe().ok();
+                let cur_norm = cur
+                    .as_ref()
+                    .and_then(|p| std::fs::canonicalize(p).ok().or_else(|| Some(p.clone())))
+                    .map(|p| p.to_string_lossy().to_ascii_lowercase());
+                let exe_norm = std::fs::canonicalize(Path::new(exe))
+                    .ok()
+                    .or_else(|| Some(Path::new(exe).to_path_buf()))
+                    .map(|p| p.to_string_lossy().to_ascii_lowercase());
+                if cur_norm.is_none() || cur_norm != exe_norm {
+                    return ActionResult {
+                        ok: false,
+                        message: "Ruta de ejecutable no válida para reemplazar Task Manager".into(),
+                        details: None,
+                    };
+                }
+            }
             let path = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\taskmgr.exe";
             let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
             let res = if *enable {
@@ -402,8 +443,14 @@ fn execute_one(action: &AdminAction) -> ActionResult {
         AdminAction::DeletePaths { paths } => {
             let mut removed = 0usize;
             let mut failed = 0usize;
+            let mut blocked = 0usize;
             for p in paths {
                 let path = Path::new(p);
+                if !is_safe_delete_path(path) {
+                    failed += 1;
+                    blocked += 1;
+                    continue;
+                }
                 let res = if path.is_dir() {
                     std::fs::remove_dir_all(path)
                 } else {
@@ -417,10 +464,94 @@ fn execute_one(action: &AdminAction) -> ActionResult {
             ActionResult {
                 ok: failed == 0,
                 message: format!("Eliminadas {removed} rutas ({failed} omitidas)"),
-                details: None,
+                details: if blocked > 0 {
+                    Some(format!("{blocked} rutas protegidas o enlaces simbólicos omitidos"))
+                } else {
+                    None
+                },
             }
         }
     }
+}
+
+/// Splits a Windows command line into executable + arguments without invoking `cmd.exe`.
+pub fn split_command_line(cmd: &str) -> Vec<String> {
+    let mut parts = Vec::new();
+    let mut cur = String::new();
+    let mut in_quotes = false;
+    let mut started = false;
+    for ch in cmd.chars() {
+        match ch {
+            '"' => {
+                in_quotes = !in_quotes;
+                started = true;
+            }
+            c if c.is_whitespace() && !in_quotes => {
+                if started {
+                    parts.push(std::mem::take(&mut cur));
+                    started = false;
+                }
+            }
+            c => {
+                cur.push(c);
+                started = true;
+            }
+        }
+    }
+    if started {
+        parts.push(cur);
+    }
+    parts
+}
+
+/// Returns true only if `path` is safe to delete (not a symlink/junction or protected OS/user root).
+pub fn is_safe_delete_path(path: &Path) -> bool {
+    if let Ok(meta) = std::fs::symlink_metadata(path)
+        && (meta.file_type().is_symlink() || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+    {
+        return false;
+    }
+    if path.components().count() <= 2 {
+        return false;
+    }
+    let norm = path
+        .to_string_lossy()
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_ascii_lowercase();
+    if norm.is_empty()
+        || norm.contains("\\windows\\system32")
+        || norm.contains("\\windows\\syswow64")
+    {
+        return false;
+    }
+    let sys_root = std::env::var("SystemRoot")
+        .unwrap_or_else(|_| "C:\\Windows".into())
+        .trim_end_matches('\\')
+        .to_ascii_lowercase();
+    let user_prof = std::env::var("USERPROFILE")
+        .unwrap_or_default()
+        .trim_end_matches('\\')
+        .to_ascii_lowercase();
+    let mut protected = vec![
+        sys_root.clone(),
+        format!("{sys_root}\\system32"),
+        format!("{sys_root}\\syswow64"),
+        "c:\\program files".to_string(),
+        "c:\\program files (x86)".to_string(),
+        "c:\\programdata".to_string(),
+    ];
+    if !user_prof.is_empty() {
+        protected.push(user_prof.clone());
+        protected.push(format!("{user_prof}\\documents"));
+        protected.push(format!("{user_prof}\\desktop"));
+    }
+    for prot in &protected {
+        if norm == *prot || prot.starts_with(&format!("{norm}\\")) {
+            return false;
+        }
+    }
+    true
 }
 
 /// Entry point when invoked with `--admin-task <request.json>`.
@@ -456,5 +587,25 @@ mod tests {
         let json = serde_json::to_string(&req).unwrap();
         let parsed: AdminRequest = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed.actions.len(), 3);
+    }
+
+    #[test]
+    fn split_command_line_handles_quotes() {
+        assert_eq!(
+            split_command_line("\"C:\\Program Files\\App\\unins000.exe\" /VERYSILENT /NORESTART"),
+            vec!["C:\\Program Files\\App\\unins000.exe", "/VERYSILENT", "/NORESTART"]
+        );
+        assert_eq!(
+            split_command_line("msiexec.exe /x {1234} /qn"),
+            vec!["msiexec.exe", "/x", "{1234}", "/qn"]
+        );
+    }
+
+    #[test]
+    fn safe_delete_path_blocks_system_roots() {
+        assert!(!is_safe_delete_path(Path::new("C:\\")));
+        assert!(!is_safe_delete_path(Path::new("C:\\Windows\\System32\\cmd.exe")));
+        let tmp = std::env::temp_dir().join("vigia_safe_delete_check");
+        assert!(is_safe_delete_path(&tmp));
     }
 }

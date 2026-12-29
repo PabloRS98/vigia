@@ -10,7 +10,7 @@ use crate::core::format::format_bytes;
 use crate::core::sampler::SystemSnapshot;
 use crate::core::winutil::{open_in_explorer_select, recycle};
 use crate::{AppWindow, CleanerRow, CleanerState, DriveRow, LargeFileRow, Nav};
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -24,6 +24,7 @@ thread_local! {
     static LARGE_CANCEL: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) };
     static LARGE_ROOTS: RefCell<Vec<(String, PathBuf)>> = const { RefCell::new(Vec::new()) };
     static DRIVES_MODEL: RefCell<Option<Rc<VecModel<DriveRow>>>> = const { RefCell::new(None) };
+    static LARGE_MODEL: RefCell<Option<Rc<VecModel<LargeFileRow>>>> = const { RefCell::new(None) };
     static LAST_DRIVES_SEQ: Cell<u64> = const { Cell::new(0) };
 }
 
@@ -32,6 +33,11 @@ pub fn wire(ui: &AppWindow) {
     ui.global::<CleanerState>()
         .set_drives(ModelRc::from(Rc::clone(&drives_model)));
     DRIVES_MODEL.with(|m| *m.borrow_mut() = Some(drives_model));
+
+    let large_model = Rc::new(VecModel::default());
+    ui.global::<CleanerState>()
+        .set_large_files(ModelRc::from(Rc::clone(&large_model)));
+    LARGE_MODEL.with(|m| *m.borrow_mut() = Some(large_model));
 
     // Seed initial rows from rules (before scanning).
     CHECKED.with(|c| {
@@ -149,61 +155,77 @@ pub fn wire(ui: &AppWindow) {
             crate::app::show_toast(&ui, "info", "No hay categorías seleccionadas");
             return;
         }
-        let user_ids: Vec<String> = selected
-            .iter()
-            .filter(|id| find_rule(id).map(|r| !r.admin).unwrap_or(false))
-            .cloned()
-            .collect();
-        let admin_ids: Vec<String> = selected
-            .iter()
-            .filter(|id| find_rule(id).map(|r| r.admin).unwrap_or(false))
-            .cloned()
-            .collect();
+        let count = selected.len();
+        crate::app::ask_confirm(
+            &ui,
+            "Confirmar limpieza",
+            &format!("¿Deseas limpiar las {count} categorías seleccionadas?"),
+            "Limpiar",
+            true,
+            move |ui| {
+                let user_ids: Vec<String> = selected
+                    .iter()
+                    .filter(|id| find_rule(id).map(|r| !r.admin).unwrap_or(false))
+                    .cloned()
+                    .collect();
+                let admin_ids: Vec<String> = selected
+                    .iter()
+                    .filter(|id| find_rule(id).map(|r| r.admin).unwrap_or(false))
+                    .cloned()
+                    .collect();
 
-        let weak_bg = ui.as_weak();
-        std::thread::spawn(move || {
-            let mut freed = 0u64;
-            let mut skipped = 0u64;
-            let mut msg_extra = String::new();
+                ui.global::<CleanerState>().set_cleaning(true);
+                ui.global::<CleanerState>()
+                    .set_status_text("Limpiando categorías seleccionadas…".into());
 
-            if !user_ids.is_empty() {
-                let s = clean_categories(&user_ids);
-                freed = freed.saturating_add(s.bytes_freed);
-                skipped = skipped.saturating_add(s.skipped);
-            }
-            if !admin_ids.is_empty() {
-                let req = AdminRequest {
-                    actions: vec![AdminAction::Clean {
-                        category_ids: admin_ids,
-                    }],
-                };
-                match elevation::run_elevated(&req) {
-                    Ok(resp) => {
-                        if let Some(r) = resp.results.first() {
-                            msg_extra = format!(" · {}", r.message);
+                let weak_bg = ui.as_weak();
+                std::thread::spawn(move || {
+                    let mut freed = 0u64;
+                    let mut skipped = 0u64;
+                    let mut msg_extra = String::new();
+
+                    if !user_ids.is_empty() {
+                        let s = clean_categories(&user_ids);
+                        freed = freed.saturating_add(s.bytes_freed);
+                        skipped = skipped.saturating_add(s.skipped);
+                    }
+                    if !admin_ids.is_empty() {
+                        let req = AdminRequest {
+                            actions: vec![AdminAction::Clean {
+                                category_ids: admin_ids,
+                            }],
+                        };
+                        match elevation::run_elevated(&req) {
+                            Ok(resp) => {
+                                if let Some(r) = resp.results.first() {
+                                    msg_extra = format!(" · {}", r.message);
+                                }
+                            }
+                            Err(e) => {
+                                msg_extra = format!(" · Admin: {e}");
+                            }
                         }
                     }
-                    Err(e) => {
-                        msg_extra = format!(" · Admin: {e}");
-                    }
-                }
-            }
 
-            let entries = scan_all();
-            let _ = slint::invoke_from_event_loop(move || {
-                SCAN.with(|s| *s.borrow_mut() = entries);
-                if let Some(ui) = weak_bg.upgrade() {
-                    let msg = format!(
-                        "Liberados {} · {} omitidos{msg_extra}",
-                        format_bytes(freed),
-                        skipped
-                    );
-                    ui.global::<CleanerState>().set_status_text(msg.clone().into());
-                    crate::app::show_toast(&ui, "success", &msg);
-                    push_rows(&ui);
-                }
-            });
-        });
+                    let entries = scan_all();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        SCAN.with(|s| *s.borrow_mut() = entries);
+                        if let Some(ui) = weak_bg.upgrade() {
+                            let msg = format!(
+                                "Liberados {} · {} omitidos{msg_extra}",
+                                format_bytes(freed),
+                                skipped
+                            );
+                            let st = ui.global::<CleanerState>();
+                            st.set_cleaning(false);
+                            st.set_status_text(msg.clone().into());
+                            crate::app::show_toast(&ui, "success", &msg);
+                            push_rows(&ui);
+                        }
+                    });
+                });
+            },
+        );
     });
 
     let weak = ui.as_weak();
@@ -277,7 +299,11 @@ pub fn wire(ui: &AppWindow) {
                         }
                         .into(),
                     );
-                    st.set_large_files(ModelRc::from(Rc::new(VecModel::from(rows))));
+                    LARGE_MODEL.with(|m| {
+                        if let Some(model) = m.borrow().as_ref() {
+                            model.set_vec(rows);
+                        }
+                    });
                 }
             });
         });
@@ -296,7 +322,23 @@ pub fn wire(ui: &AppWindow) {
     ui.global::<CleanerState>().on_recycle_large(move |path| {
         if let Some(ui) = weak.upgrade() {
             match recycle(&[path.to_string()]) {
-                Ok(()) => crate::app::show_toast(&ui, "success", "Archivo enviado a la Papelera"),
+                Ok(()) => {
+                    LARGE_MODEL.with(|m| {
+                        if let Some(model) = m.borrow().as_ref() {
+                            let mut idx = 0;
+                            while idx < model.row_count() {
+                                if let Some(row) = model.row_data(idx)
+                                    && row.path == path
+                                {
+                                    model.remove(idx);
+                                } else {
+                                    idx += 1;
+                                }
+                            }
+                        }
+                    });
+                    crate::app::show_toast(&ui, "success", "Archivo enviado a la Papelera");
+                }
                 Err(e) => crate::app::show_toast(&ui, "error", &e.to_string()),
             }
         }

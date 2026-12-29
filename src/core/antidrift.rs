@@ -2,7 +2,9 @@
 //! and JSON privacy profile export/import.
 
 use crate::core::settings::Settings;
-use crate::core::tweaks::engine::{TweakStatus, apply_tweaks, evaluate_status};
+use crate::core::tweaks::engine::{
+    TweakStatus, commit_hkcu_and_backup, evaluate_status, plan_tweaks,
+};
 use crate::core::tweaks::load_catalog;
 use crate::core::winutil::{ps_quote, run_powershell};
 use anyhow::{Context, Result};
@@ -55,7 +57,8 @@ pub fn import_privacy_profile_hkcu() -> Result<(usize, usize)> {
     if targets.is_empty() {
         return Ok((0, 0));
     }
-    let (_backup, _admin, ok, err) = apply_tweaks(&targets, "Reaplicación Anti-Drift", true);
+    let plan = plan_tweaks(&targets, "Reaplicación Anti-Drift", true);
+    let (_backup, ok, err) = commit_hkcu_and_backup(&plan);
     Ok((ok, err))
 }
 

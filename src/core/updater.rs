@@ -4,7 +4,11 @@
 use crate::core::winutil::run_hidden;
 use anyhow::{Context, Result};
 use serde::Deserialize;
-use std::path::PathBuf;
+use sha2::{Digest, Sha256};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use winreg::RegKey;
+use winreg::enums::{HKEY_CURRENT_USER, KEY_WRITE};
 
 const REPO_API_LATEST: &str = "https://api.github.com/repos/PabloRS98/vigia/releases/latest";
 
@@ -13,7 +17,9 @@ const REPO_API_LATEST: &str = "https://api.github.com/repos/PabloRS98/vigia/rele
 pub struct UpdateInfo {
     pub version: String,
     pub tag: String,
+    pub asset_name: String,
     pub download_url: String,
+    pub sha256_url: Option<String>,
     pub release_url: String,
     pub notes: String,
 }
@@ -34,22 +40,83 @@ struct GhAsset {
     browser_download_url: String,
 }
 
-/// Parses a semantic version string like "v0.1.2" or "0.1.2" into (major, minor, patch).
-pub fn parse_semver(raw: &str) -> Option<(u64, u64, u64)> {
+/// Parses a semantic version string like "v0.1.2" or "1.0.0-rc.1" into (major, minor, patch, pre).
+pub fn parse_semver(raw: &str) -> Option<(u64, u64, u64, Option<String>)> {
     let clean = raw.trim().trim_start_matches(['v', 'V']);
-    let core = clean.split(['-', '+']).next()?;
+    let no_build = clean.split('+').next()?;
+    let (core, pre) = match no_build.split_once('-') {
+        Some((c, p)) => (c, Some(p.to_string())),
+        None => (no_build, None),
+    };
     let mut parts = core.split('.');
     let major = parts.next()?.parse().ok()?;
     let minor = parts.next()?.parse().ok()?;
     let patch = parts.next().unwrap_or("0").parse().ok()?;
-    Some((major, minor, patch))
+    Some((major, minor, patch, pre))
 }
 
-/// Returns true if `latest` is strictly newer than `current`.
+/// Returns true if `latest` is strictly newer than `current` (supporting pre-release suffixes).
 pub fn is_newer(current: &str, latest: &str) -> bool {
-    match (parse_semver(current), parse_semver(latest)) {
-        (Some(c), Some(l)) => l > c,
-        _ => false,
+    let (Some((cmaj, cmin, cpat, cpre)), Some((lmaj, lmin, lpat, lpre))) =
+        (parse_semver(current), parse_semver(latest))
+    else {
+        return false;
+    };
+    match (lmaj, lmin, lpat).cmp(&(cmaj, cmin, cpat)) {
+        std::cmp::Ordering::Greater => true,
+        std::cmp::Ordering::Less => false,
+        std::cmp::Ordering::Equal => match (cpre, lpre) {
+            (Some(_), None) => true,
+            (Some(c), Some(l)) => l > c,
+            _ => false,
+        },
+    }
+}
+
+/// Parses a `SHA256SUMS.txt` body and returns the expected lowercase hex digest for `asset_name`.
+pub fn parse_sha256sums_line(body: &str, asset_name: &str) -> Option<String> {
+    let target = asset_name.to_ascii_lowercase();
+    for line in body.lines() {
+        let mut parts = line.split_whitespace();
+        let Some(hash) = parts.next() else {
+            continue;
+        };
+        let Some(name) = parts.next() else {
+            continue;
+        };
+        let clean_name = name.trim_start_matches('*').to_ascii_lowercase();
+        if hash.len() == 64
+            && hash.chars().all(|c| c.is_ascii_hexdigit())
+            && (clean_name == target || clean_name.ends_with(&format!("/{target}")))
+        {
+            return Some(hash.to_ascii_lowercase());
+        }
+    }
+    None
+}
+
+fn sha256_file(path: &Path) -> Result<String> {
+    let mut file = std::fs::File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 8192];
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    let digest = hasher.finalize();
+    Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+fn update_display_version(version: &str) {
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    if let Ok(key) = hkcu.open_subkey_with_flags(
+        "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Vigia",
+        KEY_WRITE,
+    ) {
+        let _ = key.set_value("DisplayVersion", &version);
     }
 }
 
@@ -96,35 +163,51 @@ pub fn check_for_update(current_version: &str) -> Result<Option<UpdateInfo>> {
         return Ok(None);
     }
 
-    let download_url = rel
+    let (asset_name, download_url) = rel
         .assets
         .iter()
         .find(|a| {
             let n = a.name.to_ascii_lowercase();
             n.ends_with(".exe") && n.contains("vigia")
         })
-        .map(|a| a.browser_download_url.clone())
+        .map(|a| (a.name.clone(), a.browser_download_url.clone()))
         .unwrap_or_default();
+
+    let sha256_url = rel
+        .assets
+        .iter()
+        .find(|a| {
+            let n = a.name.to_ascii_lowercase();
+            n == "sha256sums" || n == "sha256sums.txt"
+        })
+        .map(|a| a.browser_download_url.clone());
 
     let version = rel.tag_name.trim_start_matches(['v', 'V']).to_string();
     Ok(Some(UpdateInfo {
         version,
         tag: rel.tag_name,
+        asset_name,
         download_url,
+        sha256_url,
         release_url: rel.html_url,
         notes: rel.body,
     }))
 }
 
-/// Downloads the new executable, swaps it in place with the running exe, and spawns the new process.
+fn is_allowed_github_url(url: &str) -> bool {
+    url.starts_with("https://github.com/PabloRS98/vigia/")
+        || url.starts_with("https://objects.githubusercontent.com/")
+}
+
+/// Downloads the new executable, verifies SHA-256 when available, swaps it in place,
+/// updates `DisplayVersion` in the uninstall registry key, and spawns the new process.
 /// Returns `Ok(true)` if the new process was launched and the caller should quit.
-pub fn download_and_install(url: &str) -> Result<bool> {
+pub fn download_and_install(info: &UpdateInfo) -> Result<bool> {
+    let url = info.download_url.as_str();
     if url.trim().is_empty() {
         anyhow::bail!("Esta versión no incluye un ejecutable directo.");
     }
-    let allowed = url.starts_with("https://github.com/PabloRS98/vigia/")
-        || url.starts_with("https://objects.githubusercontent.com/");
-    if !allowed {
+    if !is_allowed_github_url(url) {
         anyhow::bail!("URL de actualización no permitida.");
     }
 
@@ -167,6 +250,42 @@ pub fn download_and_install(url: &str) -> Result<bool> {
         anyhow::bail!("Error al descargar el ejecutable actualizado");
     }
 
+    // Verify SHA-256 checksum if the release publishes SHA256SUMS(.txt).
+    if let Some(sum_url) = info.sha256_url.as_deref()
+        && is_allowed_github_url(sum_url)
+    {
+        let sum_out = run_hidden(
+            "curl.exe",
+            &[
+                "-fsSL",
+                "--proto",
+                "=https",
+                "--tlsv1.2",
+                "--connect-timeout",
+                "10",
+                "--max-time",
+                "20",
+                "-H",
+                "User-Agent: vigia-updater",
+                sum_url,
+            ],
+        );
+        if let Ok(sum_res) = sum_out
+            && sum_res.status.success()
+        {
+            let body = String::from_utf8_lossy(&sum_res.stdout);
+            if let Some(expected) = parse_sha256sums_line(&body, &info.asset_name) {
+                let actual = sha256_file(&new_path)?;
+                if actual != expected {
+                    let _ = std::fs::remove_file(&new_path);
+                    anyhow::bail!(
+                        "La verificación SHA-256 de la descarga no coincide (posible archivo corrupto)"
+                    );
+                }
+            }
+        }
+    }
+
     // Rename running executable out of the way, then move new executable into place.
     let _ = std::fs::remove_file(&old_path);
     std::fs::rename(&cur, &old_path)
@@ -176,6 +295,8 @@ pub fn download_and_install(url: &str) -> Result<bool> {
         let _ = std::fs::rename(&old_path, &cur);
         return Err(anyhow::anyhow!("Error instalando la nueva versión: {e}"));
     }
+
+    update_display_version(&info.version);
 
     // Pass current PID so the new instance waits for our SingleInstance mutex to be released.
     let pid = std::process::id().to_string();
@@ -192,12 +313,29 @@ mod tests {
 
     #[test]
     fn semver_comparison() {
-        assert_eq!(parse_semver("v0.1.0"), Some((0, 1, 0)));
-        assert_eq!(parse_semver("1.2.3-beta.1"), Some((1, 2, 3)));
+        assert_eq!(parse_semver("v0.1.0"), Some((0, 1, 0, None)));
+        assert_eq!(
+            parse_semver("1.2.3-beta.1"),
+            Some((1, 2, 3, Some("beta.1".into())))
+        );
         assert!(is_newer("0.1.0", "v0.1.1"));
         assert!(is_newer("0.1.9", "0.2.0"));
         assert!(is_newer("0.9.9", "1.0.0"));
+        assert!(is_newer("1.0.0-rc.1", "1.0.0"));
+        assert!(is_newer("1.0.0-alpha.1", "1.0.0-beta.1"));
+        assert!(!is_newer("1.0.0", "1.0.0-rc.1"));
         assert!(!is_newer("0.1.0", "v0.1.0"));
         assert!(!is_newer("0.2.0", "0.1.9"));
+    }
+
+    #[test]
+    fn sha256sums_parser() {
+        let digest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        let body = format!("{digest}  vigia-0.4.0-windows-x64.exe\n");
+        assert_eq!(
+            parse_sha256sums_line(&body, "vigia-0.4.0-windows-x64.exe"),
+            Some(digest.to_string())
+        );
+        assert_eq!(parse_sha256sums_line(&body, "other.exe"), None);
     }
 }

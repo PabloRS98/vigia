@@ -1,5 +1,26 @@
 //! Silent uninstall command synthesis for Win32 installers (Quiet, MSI, Inno, NSIS).
 
+/// Wraps an unquoted executable path containing spaces in double quotes before appending flags.
+pub fn quote_exe_if_needed(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.starts_with('"') || !trimmed.contains(' ') {
+        return trimmed.to_string();
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if let Some(pos) = lower.find(".exe") {
+        let end = pos + 4;
+        let exe = &trimmed[..end];
+        let rest = &trimmed[end..];
+        if rest.is_empty() {
+            return format!("\"{exe}\"");
+        }
+        if rest.starts_with(' ') {
+            return format!("\"{exe}\"{rest}");
+        }
+    }
+    format!("\"{trimmed}\"")
+}
+
 /// Builds the best uninstall command string for a Win32 app.
 pub fn build_uninstall_command(
     uninstall_string: &str,
@@ -21,15 +42,16 @@ pub fn build_uninstall_command(
                     let guid = &raw[start..=start + rel_end];
                     return format!("msiexec.exe /x {guid} /qn /norestart");
                 }
+        let quoted = quote_exe_if_needed(raw);
         // Inno Setup
         if (is_inno || lower.contains("unins000.exe") || lower.contains("unins001.exe"))
             && !lower.contains("/verysilent") {
-                return format!("{raw} /VERYSILENT /SUPPRESSMSGBOXES /NORESTART");
+                return format!("{quoted} /VERYSILENT /SUPPRESSMSGBOXES /NORESTART");
             }
         // NSIS
         if (lower.contains("uninst.exe") || lower.contains("uninstall.exe"))
             && !lower.contains(" /s") {
-                return format!("{raw} /S");
+                return format!("{quoted} /S");
             }
     }
 
@@ -49,6 +71,10 @@ mod tests {
         assert_eq!(
             build_uninstall_command("\"C:\\App\\unins000.exe\"", "", true, true),
             "\"C:\\App\\unins000.exe\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
+        );
+        assert_eq!(
+            build_uninstall_command("C:\\Program Files\\App\\unins000.exe", "", true, true),
+            "\"C:\\Program Files\\App\\unins000.exe\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
         );
         assert_eq!(
             build_uninstall_command("\"C:\\App\\uninstall.exe\"", "", false, true),

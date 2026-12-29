@@ -44,10 +44,18 @@ jobs:
           Copy-Item scripts\install.ps1, scripts\uninstall.ps1 "$stage\scripts\" -Force
           Compress-Archive -Path "$stage\*" -DestinationPath "$pkg\vigia-$ver-windows-x64-portable.zip" -Force
 
+          $exeHash = (Get-FileHash "$pkg\vigia-$ver-windows-x64.exe" -Algorithm SHA256).Hash.ToLower()
+          $zipHash = (Get-FileHash "$pkg\vigia-$ver-windows-x64-portable.zip" -Algorithm SHA256).Hash.ToLower()
+          @(
+            "$exeHash  vigia-$ver-windows-x64.exe",
+            "$zipHash  vigia-$ver-windows-x64-portable.zip"
+          ) | Set-Content -Path "$pkg\SHA256SUMS.txt" -Encoding ascii
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
             dist\vigia-*-windows-x64.exe
             dist\vigia-*-windows-x64-portable.zip
+            dist\SHA256SUMS.txt
           generate_release_notes: true

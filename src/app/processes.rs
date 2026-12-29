@@ -133,21 +133,29 @@ pub fn wire(ui: &AppWindow) {
         if pid <= 0 {
             return;
         }
-        let res = if tree {
-            let procs = LAST_SNAP.with(|c| {
-                c.borrow()
-                    .as_ref()
-                    .map(|s| s.processes.clone())
-                    .unwrap_or_default()
-            });
-            kill_process_tree(pid as u32, &procs)
+        let name = ui.global::<ProcessesState>().get_selected_name().to_string();
+        let body = if tree {
+            format!("¿Finalizar «{name}» (PID {pid}) y todo su árbol de procesos?")
         } else {
-            kill_process(pid as u32)
+            format!("¿Finalizar el proceso «{name}» (PID {pid})?")
         };
-        match res {
-            Ok(()) => crate::app::show_toast(&ui, "success", "Proceso finalizado"),
-            Err(e) => crate::app::show_toast(&ui, "error", &e.to_string()),
-        }
+        crate::app::ask_confirm(&ui, "Finalizar proceso", &body, "Finalizar", true, move |ui| {
+            let res = if tree {
+                let procs = LAST_SNAP.with(|c| {
+                    c.borrow()
+                        .as_ref()
+                        .map(|s| s.processes.clone())
+                        .unwrap_or_default()
+                });
+                kill_process_tree(pid as u32, &procs)
+            } else {
+                kill_process(pid as u32)
+            };
+            match res {
+                Ok(()) => crate::app::show_toast(ui, "success", "Proceso finalizado"),
+                Err(e) => crate::app::show_toast(ui, "error", &e.to_string()),
+            }
+        });
     });
 
     let weak = ui.as_weak();
@@ -179,11 +187,24 @@ pub fn wire(ui: &AppWindow) {
         if !name.is_empty() {
             let url = format!(
                 "https://www.bing.com/search?q=windows+process+{}",
-                name.replace(' ', "+")
+                encode_uri_component(name.as_str())
             );
             let _ = std::process::Command::new("explorer.exe").arg(url).spawn();
         }
     });
+}
+
+fn encode_uri_component(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char);
+            }
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
 }
 
 pub fn update(ui: &AppWindow, snap: &Arc<SystemSnapshot>) {

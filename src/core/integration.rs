@@ -3,10 +3,24 @@
 use anyhow::{Context, Result};
 use std::path::PathBuf;
 use winreg::RegKey;
-use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE};
+use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WRITE};
 
 const RUN_KEY: &str = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run";
 const VALUE_NAME: &str = "Vigia";
+const IFEO_TASKMGR_KEY: &str =
+    "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\taskmgr.exe";
+
+/// Reads the real IFEO registry key to check whether Task Manager is redirected to Vigía.
+pub fn is_taskmgr_replaced() -> bool {
+    let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+    let Ok(key) = hklm.open_subkey_with_flags(IFEO_TASKMGR_KEY, KEY_READ) else {
+        return false;
+    };
+    let Ok(dbg) = key.get_value::<String, _>("Debugger") else {
+        return false;
+    };
+    dbg.to_ascii_lowercase().contains("vigia.exe")
+}
 
 /// Expected installed executable path under `%LOCALAPPDATA%\Programs\Vigia\vigia.exe`.
 pub fn expected_install_path() -> PathBuf {

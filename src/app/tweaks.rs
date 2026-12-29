@@ -8,7 +8,8 @@ use crate::core::backup::list_backups;
 use crate::core::elevation;
 use crate::core::settings::Settings;
 use crate::core::tweaks::engine::{
-    TweakStatus, apply_tweaks, evaluate_status, revert_backup, tweak_requires_admin,
+    TweakStatus, apply_hkcu_ops, commit_hkcu_and_backup, evaluate_status, plan_tweaks,
+    revert_backup, tweak_requires_admin,
 };
 use crate::core::tweaks::load_catalog;
 use crate::{
@@ -131,21 +132,54 @@ pub fn wire(ui: &AppWindow) {
         let Some(backup) = list_backups().into_iter().find(|b| b.id == id.as_str()) else {
             return;
         };
-        let (admin_actions, ok, err) = revert_backup(&backup);
-        let mut msg = format!("Copia restaurada (HKCU: {ok} ok, {err} err)");
-        if !admin_actions.is_empty() {
-            let req = AdminRequest {
-                actions: admin_actions,
-            };
-            match elevation::run_elevated(&req) {
-                Ok(_) => msg.push_str(" · HKLM restaurado"),
-                Err(e) => msg.push_str(&format!(" · Admin: {e}")),
-            }
-        }
-        crate::app::show_toast(&ui, "success", &msg);
-        refresh_privacy(&ui);
-        refresh_optimize(&ui);
-        refresh_history(&ui);
+        let label = backup.label.clone();
+        crate::app::ask_confirm(
+            &ui,
+            "Restaurar copia de seguridad",
+            &format!("¿Deseas restaurar los valores anteriores de «{label}»?"),
+            "Restaurar",
+            false,
+            move |ui| {
+                let (hkcu_ops, admin_actions) = revert_backup(&backup);
+                if admin_actions.is_empty() {
+                    let (ok, err) = apply_hkcu_ops(&hkcu_ops);
+                    crate::app::show_toast(
+                        ui,
+                        "success",
+                        &format!("Copia restaurada (HKCU: {ok} ok, {err} err)"),
+                    );
+                    refresh_privacy(ui);
+                    refresh_optimize(ui);
+                    refresh_history(ui);
+                } else {
+                    let req = AdminRequest {
+                        actions: admin_actions,
+                    };
+                    let weak_bg = ui.as_weak();
+                    elevation::run_elevated_async(req, move |res| {
+                        let _ = slint::invoke_from_event_loop(move || {
+                            let Some(ui) = weak_bg.upgrade() else { return };
+                            match res {
+                                Ok(_) => {
+                                    let (ok, err) = apply_hkcu_ops(&hkcu_ops);
+                                    crate::app::show_toast(
+                                        &ui,
+                                        "success",
+                                        &format!(
+                                            "Copia restaurada (HKCU: {ok} ok, {err} err) · HKLM restaurado"
+                                        ),
+                                    );
+                                    refresh_privacy(&ui);
+                                    refresh_optimize(&ui);
+                                    refresh_history(&ui);
+                                }
+                                Err(e) => crate::app::show_toast(&ui, "warning", &e.to_string()),
+                            }
+                        });
+                    });
+                }
+            },
+        );
     });
 }
 
@@ -154,40 +188,56 @@ fn apply_single(ui: &AppWindow, id: &str, enable: bool) {
     let Some(t) = catalog.iter().find(|x| x.id == id) else {
         return;
     };
-    let (_backup, mut admin_actions, ok, err) = apply_tweaks(&[t], &t.title, enable);
-    let mut msg = if enable {
-        format!("Aplicado «{}»", t.title)
-    } else {
-        format!("Revertido «{}»", t.title)
-    };
-    if err > 0 {
-        msg.push_str(&format!(" ({ok} ok, {err} omitidos)"));
-    }
-    if !admin_actions.is_empty() {
-        if enable && Settings::load().restore_point_before_changes {
-            admin_actions.insert(
-                0,
-                AdminAction::CreateRestorePoint {
-                    description: "Vigía".into(),
-                },
-            );
-        }
-        let req = AdminRequest {
-            actions: admin_actions,
+    let plan = plan_tweaks(&[t], &t.title, enable);
+    let title = t.title.clone();
+    if plan.admin_actions.is_empty() {
+        let (_backup, ok, err) = commit_hkcu_and_backup(&plan);
+        let mut msg = if enable {
+            format!("Aplicado «{title}»")
+        } else {
+            format!("Revertido «{title}»")
         };
-        match elevation::run_elevated(&req) {
-            Ok(resp) => {
-                if let Some(last) = resp.results.last() {
-                    msg = last.message.clone();
-                }
-            }
-            Err(e) => {
-                crate::app::show_toast(ui, "warning", &e.to_string());
-                return;
-            }
+        if err > 0 {
+            msg.push_str(&format!(" ({ok} ok, {err} omitidos)"));
         }
+        crate::app::show_toast(ui, "success", &msg);
+        return;
     }
-    crate::app::show_toast(ui, "success", &msg);
+
+    let mut admin_actions = plan.admin_actions.clone();
+    if enable && Settings::load().restore_point_before_changes {
+        admin_actions.insert(
+            0,
+            AdminAction::CreateRestorePoint {
+                description: "Vigía".into(),
+            },
+        );
+    }
+    let req = AdminRequest {
+        actions: admin_actions,
+    };
+    let weak_bg = ui.as_weak();
+    elevation::run_elevated_async(req, move |res| {
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = weak_bg.upgrade() else { return };
+            match res {
+                Ok(resp) => {
+                    let _ = commit_hkcu_and_backup(&plan);
+                    let msg = resp
+                        .results
+                        .last()
+                        .map(|r| r.message.clone())
+                        .unwrap_or_else(|| format!("Aplicado «{title}»"));
+                    crate::app::show_toast(&ui, "success", &msg);
+                    refresh_privacy(&ui);
+                    refresh_optimize(&ui);
+                    refresh_customize(&ui);
+                    refresh_history(&ui);
+                }
+                Err(e) => crate::app::show_toast(&ui, "warning", &e.to_string()),
+            }
+        });
+    });
 }
 
 pub fn apply_recommended_privacy(ui: &AppWindow) {
@@ -199,28 +249,50 @@ pub fn apply_recommended_privacy(ui: &AppWindow) {
     if targets.is_empty() {
         return;
     }
-    let (_backup, mut admin_actions, ok, err) =
-        apply_tweaks(&targets, "Privacidad recomendada", true);
-    let mut summary = format!("Ajustes de usuario: {ok} aplicados ({err} errores)");
-    if !admin_actions.is_empty() {
-        if Settings::load().restore_point_before_changes {
-            admin_actions.insert(
-                0,
-                AdminAction::CreateRestorePoint {
-                    description: "Vigía - Privacidad".into(),
-                },
-            );
-        }
-        let req = AdminRequest {
-            actions: admin_actions,
-        };
-        match elevation::run_elevated(&req) {
-            Ok(_) => summary.push_str(" · Ajustes de sistema aplicados"),
-            Err(e) => summary.push_str(&format!(" · Admin: {e}")),
-        }
+    let plan = plan_tweaks(&targets, "Privacidad recomendada", true);
+    if plan.admin_actions.is_empty() {
+        let (_backup, ok, err) = commit_hkcu_and_backup(&plan);
+        crate::app::show_toast(
+            ui,
+            "success",
+            &format!("Ajustes de usuario: {ok} aplicados ({err} errores)"),
+        );
+        refresh_privacy(ui);
+        return;
     }
-    crate::app::show_toast(ui, "success", &summary);
-    refresh_privacy(ui);
+    let mut admin_actions = plan.admin_actions.clone();
+    if Settings::load().restore_point_before_changes {
+        admin_actions.insert(
+            0,
+            AdminAction::CreateRestorePoint {
+                description: "Vigía - Privacidad".into(),
+            },
+        );
+    }
+    let req = AdminRequest {
+        actions: admin_actions,
+    };
+    let weak_bg = ui.as_weak();
+    elevation::run_elevated_async(req, move |res| {
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = weak_bg.upgrade() else { return };
+            match res {
+                Ok(_) => {
+                    let (_backup, ok, err) = commit_hkcu_and_backup(&plan);
+                    crate::app::show_toast(
+                        &ui,
+                        "success",
+                        &format!(
+                            "Ajustes de usuario: {ok} aplicados ({err} errores) · Ajustes de sistema aplicados"
+                        ),
+                    );
+                    refresh_privacy(&ui);
+                    refresh_history(&ui);
+                }
+                Err(e) => crate::app::show_toast(&ui, "warning", &e.to_string()),
+            }
+        });
+    });
 }
 
 pub fn refresh_privacy(ui: &AppWindow) {

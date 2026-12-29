@@ -102,3 +102,39 @@ pub fn kill_process_tree(root_pid: u32, all: &[ProcessSample]) -> Result<()> {
     }
     Ok(())
 }
+
+/// Snapshots PID/parent relationships and terminates `root_pid` and all its descendants.
+pub fn kill_process_tree_by_pid(root_pid: u32) -> Result<()> {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, RefreshKind, System};
+    let mut sys = System::new_with_specifics(RefreshKind::nothing())
+        .context("No se pudo inicializar sysinfo")?;
+    sys.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing(),
+    );
+    let pairs: Vec<(u32, Option<u32>)> = sys
+        .processes()
+        .iter()
+        .map(|(pid, p)| (pid.as_u32(), p.parent().map(|pp| pp.as_u32())))
+        .collect();
+    let mut to_kill = vec![root_pid];
+    let mut idx = 0;
+    while idx < to_kill.len() {
+        let current = to_kill[idx];
+        for &(pid, parent) in &pairs {
+            if parent == Some(current) && !to_kill.contains(&pid) {
+                to_kill.push(pid);
+            }
+        }
+        idx += 1;
+    }
+    let mut root_res = Ok(());
+    for pid in to_kill.into_iter().rev() {
+        let r = kill_process(pid);
+        if pid == root_pid {
+            root_res = r;
+        }
+    }
+    root_res
+}

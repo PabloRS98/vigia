@@ -8,6 +8,9 @@ use std::path::PathBuf;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BackupEntry {
+    /// "" / "reg" | "reg_key" | "service" | "task"
+    #[serde(default)]
+    pub entry_kind: String,
     pub hive: String,
     pub path: String,
     pub name: String,

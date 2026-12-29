@@ -32,6 +32,7 @@ export struct LargeFileRow {
 export global CleanerState {
     in-out property <int> active-tab: 0; // 0=limpieza, 1=unidades, 2=archivos grandes
     in-out property <bool> scanning: false;
+    in-out property <bool> cleaning: false;
     in-out property <bool> scanning-large: false;
     in-out property <string> large-progress-text: @tr("Elige una unidad y pulsa «Buscar > 100 MB».");
     in-out property <[string]> large-roots: [@tr("Carpeta de usuario")];
@@ -117,13 +118,13 @@ export component CleanerPage inherits VerticalLayout {
             }
             Button {
                 text: CleanerState.scanning ? @tr("Analizando…") : @tr("Analizar");
-                enabled: !CleanerState.scanning;
+                enabled: !CleanerState.scanning && !CleanerState.cleaning;
                 clicked => { CleanerState.analyze(); }
             }
             Button {
-                text: @tr("Limpiar seleccionados");
+                text: CleanerState.cleaning ? @tr("Limpiando…") : @tr("Limpiar seleccionados");
                 primary: true;
-                enabled: !CleanerState.scanning;
+                enabled: !CleanerState.scanning && !CleanerState.cleaning;
                 clicked => { CleanerState.clean-selected(); }
             }
         }

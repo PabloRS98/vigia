@@ -1,4 +1,6 @@
-//! Status evaluation, backup capture, and HKCU apply/revert engine for tweaks.
+//! Status evaluation, backup capture, and safe HKCU apply/revert engine for tweaks.
+//! Mutations are planned first (`plan_tweaks`) and HKCU + backup are committed only after
+//! UAC elevation succeeds (`commit_hkcu_and_backup`).
 
 use crate::core::admin_task::{AdminAction, RegOp, TaskChange};
 use crate::core::backup::{BackupEntry, BackupFile, save_backup};
@@ -23,14 +25,40 @@ impl TweakStatus {
     }
 }
 
+#[derive(Debug, Clone)]
+pub enum HkcuOp {
+    Reg {
+        path: String,
+        name: String,
+        kind: String,
+        target: Option<serde_json::Value>,
+    },
+    RegKey {
+        path: String,
+        create: bool,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub struct TweakPlan {
+    pub label: String,
+    pub enable: bool,
+    pub tweak_ids: Vec<String>,
+    pub backup_entries: Vec<BackupEntry>,
+    pub hkcu_ops: Vec<HkcuOp>,
+    pub admin_actions: Vec<AdminAction>,
+}
+
 pub fn tweak_requires_admin(t: &Tweak) -> bool {
     t.ops.iter().any(|op| match op {
-        TweakOp::Reg { hive, .. } | TweakOp::RegKey { hive, .. } => hive.eq_ignore_ascii_case("HKLM"),
+        TweakOp::Reg { hive, .. } | TweakOp::RegKey { hive, .. } => {
+            hive.eq_ignore_ascii_case("HKLM")
+        }
         TweakOp::Service { .. } | TweakOp::Task { .. } => true,
     })
 }
 
-/// Evaluates whether a tweak's registry operations are currently applied (read-only).
+/// Evaluates whether a tweak's registry and service operations are currently applied (read-only).
 pub fn evaluate_status(t: &Tweak) -> TweakStatus {
     let mut checked = 0usize;
     let mut matched = 0usize;
@@ -61,7 +89,16 @@ pub fn evaluate_status(t: &Tweak) -> TweakStatus {
                     matched += 1;
                 }
             }
-            TweakOp::Service { .. } | TweakOp::Task { .. } => {}
+            TweakOp::Service { name, start, .. } => {
+                if let Some(cur) = read_service_start_mode(name) {
+                    checked += 1;
+                    let target = normalize_start_mode(start);
+                    if cur == target {
+                        matched += 1;
+                    }
+                }
+            }
+            TweakOp::Task { .. } => {}
         }
     }
 
@@ -74,12 +111,10 @@ pub fn evaluate_status(t: &Tweak) -> TweakStatus {
     }
 }
 
-/// Captures current registry values for the given tweaks into a backup file,
-/// applies all HKCU ops directly in-process, and returns the batched HKLM/service/task AdminActions.
-pub fn apply_tweaks(tweaks: &[&Tweak], label: &str, enable: bool) -> (Option<BackupFile>, Vec<AdminAction>, usize, usize) {
+/// Captures current state into a `TweakPlan` without mutating the system.
+pub fn plan_tweaks(tweaks: &[&Tweak], label: &str, enable: bool) -> TweakPlan {
     let mut backup_entries = Vec::new();
-    let mut hkcu_ok = 0usize;
-    let mut hkcu_err = 0usize;
+    let mut hkcu_ops = Vec::new();
     let mut hklm_ops = Vec::new();
     let mut admin_actions = Vec::new();
     let mut task_changes = Vec::new();
@@ -99,18 +134,25 @@ pub fn apply_tweaks(tweaks: &[&Tweak], label: &str, enable: bool) -> (Option<Bac
                 } => {
                     let prev = read_reg_value(hive, path, name, kind);
                     backup_entries.push(BackupEntry {
+                        entry_kind: "reg".into(),
                         hive: hive.clone(),
                         path: path.clone(),
                         name: name.clone(),
                         kind: kind.clone(),
                         previous_value: prev,
                     });
-                    let target = if enable { Some(value.clone()) } else { default.clone() };
+                    let target = if enable {
+                        Some(value.clone())
+                    } else {
+                        default.clone()
+                    };
                     if hive.eq_ignore_ascii_case("HKCU") {
-                        match write_hkcu_reg(path, name, kind, target.as_ref()) {
-                            Ok(()) => hkcu_ok += 1,
-                            Err(_) => hkcu_err += 1,
-                        }
+                        hkcu_ops.push(HkcuOp::Reg {
+                            path: path.clone(),
+                            name: name.clone(),
+                            kind: kind.clone(),
+                            target,
+                        });
                     } else {
                         hklm_ops.push(RegOp {
                             path: path.clone(),
@@ -125,17 +167,25 @@ pub fn apply_tweaks(tweaks: &[&Tweak], label: &str, enable: bool) -> (Option<Bac
                     }
                 }
                 TweakOp::RegKey { hive, path, .. } => {
+                    let root = RegKey::predef(if hive.eq_ignore_ascii_case("HKLM") {
+                        HKEY_LOCAL_MACHINE
+                    } else {
+                        HKEY_CURRENT_USER
+                    });
+                    let existed = root.open_subkey_with_flags(path, KEY_READ).is_ok();
+                    backup_entries.push(BackupEntry {
+                        entry_kind: "reg_key".into(),
+                        hive: hive.clone(),
+                        path: path.clone(),
+                        name: String::new(),
+                        kind: "key".into(),
+                        previous_value: Some(serde_json::json!(existed)),
+                    });
                     if hive.eq_ignore_ascii_case("HKCU") {
-                        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-                        let res = if enable {
-                            hkcu.create_subkey(path).map(|_| ())
-                        } else {
-                            hkcu.delete_subkey_all(path)
-                        };
-                        match res {
-                            Ok(()) => hkcu_ok += 1,
-                            Err(_) => hkcu_err += 1,
-                        }
+                        hkcu_ops.push(HkcuOp::RegKey {
+                            path: path.clone(),
+                            create: enable,
+                        });
                     } else {
                         hklm_ops.push(RegOp {
                             path: path.clone(),
@@ -145,13 +195,34 @@ pub fn apply_tweaks(tweaks: &[&Tweak], label: &str, enable: bool) -> (Option<Bac
                         });
                     }
                 }
-                TweakOp::Service { name, start, default } => {
+                TweakOp::Service {
+                    name,
+                    start,
+                    default,
+                } => {
+                    let prev = read_service_start_mode(name).unwrap_or(default.as_str());
+                    backup_entries.push(BackupEntry {
+                        entry_kind: "service".into(),
+                        hive: "HKLM".into(),
+                        path: String::new(),
+                        name: name.clone(),
+                        kind: "service".into(),
+                        previous_value: Some(serde_json::json!(prev)),
+                    });
                     admin_actions.push(AdminAction::ServiceStart {
                         name: name.clone(),
                         start: if enable { start.clone() } else { default.clone() },
                     });
                 }
                 TweakOp::Task { path, enabled } => {
+                    backup_entries.push(BackupEntry {
+                        entry_kind: "task".into(),
+                        hive: "TASK".into(),
+                        path: path.clone(),
+                        name: String::new(),
+                        kind: "task".into(),
+                        previous_value: Some(serde_json::json!(!*enabled)),
+                    });
                     task_changes.push(TaskChange {
                         path: path.clone(),
                         enabled: if enable { *enabled } else { !*enabled },
@@ -165,49 +236,189 @@ pub fn apply_tweaks(tweaks: &[&Tweak], label: &str, enable: bool) -> (Option<Bac
         admin_actions.push(AdminAction::RegOps { ops: hklm_ops });
     }
     if !task_changes.is_empty() {
-        admin_actions.push(AdminAction::Tasks { changes: task_changes });
+        admin_actions.push(AdminAction::Tasks {
+            changes: task_changes,
+        });
     }
 
-    let backup = if enable && !backup_entries.is_empty() {
-        save_backup(label, tweak_ids, backup_entries).ok()
+    TweakPlan {
+        label: label.to_string(),
+        enable,
+        tweak_ids,
+        backup_entries,
+        hkcu_ops,
+        admin_actions,
+    }
+}
+
+/// Applies the HKCU operations of a `TweakPlan` and persists the backup file.
+pub fn commit_hkcu_and_backup(plan: &TweakPlan) -> (Option<BackupFile>, usize, usize) {
+    let mut hkcu_ok = 0usize;
+    let mut hkcu_err = 0usize;
+    for op in &plan.hkcu_ops {
+        let res = match op {
+            HkcuOp::Reg {
+                path,
+                name,
+                kind,
+                target,
+            } => write_hkcu_reg(path, name, kind, target.as_ref()),
+            HkcuOp::RegKey { path, create } => {
+                let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+                if *create {
+                    hkcu.create_subkey(path).map(|_| ())
+                } else {
+                    hkcu.delete_subkey_all(path)
+                }
+            }
+        };
+        match res {
+            Ok(()) => hkcu_ok += 1,
+            Err(_) => hkcu_err += 1,
+        }
+    }
+    let backup = if plan.enable && !plan.backup_entries.is_empty() {
+        save_backup(
+            &plan.label,
+            plan.tweak_ids.clone(),
+            plan.backup_entries.clone(),
+        )
+        .ok()
     } else {
         None
     };
-
-    (backup, admin_actions, hkcu_ok, hkcu_err)
+    (backup, hkcu_ok, hkcu_err)
 }
 
-/// Reverts a saved backup: HKCU directly in-process, HKLM returned as AdminActions.
-pub fn revert_backup(backup: &BackupFile) -> (Vec<AdminAction>, usize, usize) {
-    let mut hkcu_ok = 0usize;
-    let mut hkcu_err = 0usize;
+/// Builds a revert plan for a saved backup: HKCU ops + HKLM/service/task AdminActions.
+pub fn revert_backup(backup: &BackupFile) -> (Vec<HkcuOp>, Vec<AdminAction>) {
+    let mut hkcu_ops = Vec::new();
     let mut hklm_ops = Vec::new();
+    let mut admin = Vec::new();
+    let mut task_changes = Vec::new();
 
     for e in &backup.entries {
-        if e.hive.eq_ignore_ascii_case("HKCU") {
-            match write_hkcu_reg(&e.path, &e.name, &e.kind, e.previous_value.as_ref()) {
-                Ok(()) => hkcu_ok += 1,
-                Err(_) => hkcu_err += 1,
-            }
-        } else {
-            hklm_ops.push(RegOp {
-                path: e.path.clone(),
-                name: e.name.clone(),
-                kind: if e.previous_value.is_some() {
-                    e.kind.clone()
+        match e.entry_kind.as_str() {
+            "reg_key" => {
+                let existed = e
+                    .previous_value
+                    .as_ref()
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                if e.hive.eq_ignore_ascii_case("HKCU") {
+                    hkcu_ops.push(HkcuOp::RegKey {
+                        path: e.path.clone(),
+                        create: existed,
+                    });
                 } else {
-                    "delete".into()
-                },
-                value: e.previous_value.clone(),
-            });
+                    hklm_ops.push(RegOp {
+                        path: e.path.clone(),
+                        name: String::new(),
+                        kind: if existed { "create_key" } else { "delete_key" }.into(),
+                        value: None,
+                    });
+                }
+            }
+            "service" => {
+                if let Some(prev) = e.previous_value.as_ref().and_then(|v| v.as_str()) {
+                    admin.push(AdminAction::ServiceStart {
+                        name: e.name.clone(),
+                        start: prev.to_string(),
+                    });
+                }
+            }
+            "task" => {
+                if let Some(prev) = e.previous_value.as_ref().and_then(|v| v.as_bool()) {
+                    task_changes.push(TaskChange {
+                        path: e.path.clone(),
+                        enabled: prev,
+                    });
+                }
+            }
+            _ => {
+                if e.hive.eq_ignore_ascii_case("HKCU") {
+                    hkcu_ops.push(HkcuOp::Reg {
+                        path: e.path.clone(),
+                        name: e.name.clone(),
+                        kind: e.kind.clone(),
+                        target: e.previous_value.clone(),
+                    });
+                } else {
+                    hklm_ops.push(RegOp {
+                        path: e.path.clone(),
+                        name: e.name.clone(),
+                        kind: if e.previous_value.is_some() {
+                            e.kind.clone()
+                        } else {
+                            "delete".into()
+                        },
+                        value: e.previous_value.clone(),
+                    });
+                }
+            }
         }
     }
 
-    let mut admin = Vec::new();
     if !hklm_ops.is_empty() {
         admin.push(AdminAction::RegOps { ops: hklm_ops });
     }
-    (admin, hkcu_ok, hkcu_err)
+    if !task_changes.is_empty() {
+        admin.push(AdminAction::Tasks {
+            changes: task_changes,
+        });
+    }
+    (hkcu_ops, admin)
+}
+
+/// Applies a slice of `HkcuOp` directly in the current non-elevated process.
+pub fn apply_hkcu_ops(ops: &[HkcuOp]) -> (usize, usize) {
+    let mut ok = 0usize;
+    let mut err = 0usize;
+    for op in ops {
+        let res = match op {
+            HkcuOp::Reg {
+                path,
+                name,
+                kind,
+                target,
+            } => write_hkcu_reg(path, name, kind, target.as_ref()),
+            HkcuOp::RegKey { path, create } => {
+                let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+                if *create {
+                    hkcu.create_subkey(path).map(|_| ())
+                } else {
+                    hkcu.delete_subkey_all(path)
+                }
+            }
+        };
+        match res {
+            Ok(()) => ok += 1,
+            Err(_) => err += 1,
+        }
+    }
+    (ok, err)
+}
+
+fn normalize_start_mode(mode: &str) -> &'static str {
+    match mode.to_ascii_lowercase().as_str() {
+        "auto" => "auto",
+        "manual" | "demand" => "demand",
+        "disabled" => "disabled",
+        _ => "demand",
+    }
+}
+
+fn read_service_start_mode(name: &str) -> Option<&'static str> {
+    let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+    let path = format!("SYSTEM\\CurrentControlSet\\Services\\{name}");
+    let key = hklm.open_subkey_with_flags(path, KEY_READ).ok()?;
+    let val: u32 = key.get_value("Start").ok()?;
+    match val {
+        2 => Some("auto"),
+        3 => Some("demand"),
+        4 => Some("disabled"),
+        _ => None,
+    }
 }
 
 fn read_reg_value(hive: &str, path: &str, name: &str, kind: &str) -> Option<serde_json::Value> {
@@ -226,7 +437,12 @@ fn read_reg_value(hive: &str, path: &str, name: &str, kind: &str) -> Option<serd
     }
 }
 
-fn write_hkcu_reg(path: &str, name: &str, kind: &str, value: Option<&serde_json::Value>) -> std::io::Result<()> {
+fn write_hkcu_reg(
+    path: &str,
+    name: &str,
+    kind: &str,
+    value: Option<&serde_json::Value>,
+) -> std::io::Result<()> {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     match value {
         Some(val) => {
@@ -248,7 +464,13 @@ fn write_hkcu_reg(path: &str, name: &str, kind: &str, value: Option<&serde_json:
     }
 }
 
-fn reg_matches(hive: &str, path: &str, name: &str, kind: &str, expected: &serde_json::Value) -> bool {
+fn reg_matches(
+    hive: &str,
+    path: &str,
+    name: &str,
+    kind: &str,
+    expected: &serde_json::Value,
+) -> bool {
     let root = RegKey::predef(if hive.eq_ignore_ascii_case("HKLM") {
         HKEY_LOCAL_MACHINE
     } else {

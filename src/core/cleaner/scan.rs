@@ -114,7 +114,7 @@ fn scan_patterns(rule: &CleanRule) -> (u64, u64, bool) {
     (bytes, count, false)
 }
 
-fn query_recycle_bin() -> (u64, u64, bool) {
+pub(crate) fn query_recycle_bin() -> (u64, u64, bool) {
     let mut info = SHQUERYRBINFO {
         cbSize: std::mem::size_of::<SHQUERYRBINFO>() as u32,
         ..Default::default()
@@ -127,7 +127,7 @@ fn query_recycle_bin() -> (u64, u64, bool) {
     }
 }
 
-fn running_process_names() -> HashSet<String> {
+pub(crate) fn running_process_names() -> HashSet<String> {
     let mut set = HashSet::new();
     if let Ok(mut sys) = System::new_with_specifics(sysinfo::RefreshKind::nothing()) {
         sys.refresh_processes_specifics(
