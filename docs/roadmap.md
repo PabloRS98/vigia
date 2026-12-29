@@ -115,7 +115,7 @@ Roadmap consolidado a partir de la **auditoría técnica de Neon** y la **invest
 
 - [x] **Escáner de residuos tras desinstalar (Leftovers Scanner)** con puntuación de confianza y **cuarentena reversible de 14 días**.
 - [x] **Soporte `winget`**: listar, actualizar y desinstalar paquetes desde Vigía (nueva pestaña `winget` en *Aplicaciones*).
-- [ ] **Cola de desinstalación silenciosa con progreso real**.
+- [x] **Cola de desinstalación silenciosa con progreso real** (Win32 y `winget`).
 - [x] **Gestor ampliado de Arranque**: añadido soporte `RunOnce` (usuario y sistema).
 - [ ] **Limpieza granular de navegadores (opt-in)**: cookies con whitelist por dominio, historial, sesiones y **VACUUM de bases SQLite**.
 - [x] **Buscador de archivos duplicados** (tamaño → primeros 4 KB → `SHA-256`) en `core::cleaner::duplicates`.
