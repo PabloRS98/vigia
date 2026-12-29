@@ -5,6 +5,7 @@ import { Card } from "../components/card.slint";
 import { VButton } from "../components/button.slint";
 import { VCheckBox } from "../components/checkbox.slint";
 import { VLineEdit } from "../components/input.slint";
+import { VComboBox } from "../components/combobox.slint";
 import { AppAvatar } from "../components/avatar.slint";
 
 export struct ProcessRow {
@@ -36,6 +37,7 @@ export global ProcessesState {
     in-out property <int> total-count: 0;
     in-out property <string> new-group-name: "";
     in-out property <string> new-group-pattern: "";
+    in-out property <string> lock-path: "";
 
     callback toggle-group(bool);
     callback toggle-group-collapse(string);
@@ -44,6 +46,10 @@ export global ProcessesState {
     callback sort-by(string);
     callback select-process(int, string, string);
     callback kill-selected(bool);
+    callback suspend-selected();
+    callback resume-selected();
+    callback set-priority(string);
+    callback check-file-locks(string);
     callback open-location();
     callback open-properties();
     callback search-web();
@@ -382,11 +388,36 @@ export component ProcessesPage inherits VerticalLayout {
         }
     }
 
+    // File Locks checker bar
+    HorizontalLayout {
+        height: 28px;
+        spacing: 8px;
+        Text {
+            text: @tr("File Locks:");
+            font-size: 12px;
+            font-weight: 600;
+            color: Theme.text-muted;
+            vertical-alignment: center;
+        }
+        VLineEdit {
+            horizontal-stretch: 1;
+            height: 28px;
+            placeholder-text: @tr("Ruta de archivo para ver qué proceso lo bloquea (ej. C:\\ruta\\archivo.dll)");
+            text <=> ProcessesState.lock-path;
+        }
+        VButton {
+            text: @tr("¿Qué lo bloquea?");
+            height: 28px;
+            enabled: ProcessesState.lock-path != "";
+            clicked => { ProcessesState.check-file-locks(ProcessesState.lock-path); }
+        }
+    }
+
     // Action bar
     Card {
         pad: 10px;
         HorizontalLayout {
-            spacing: 8px;
+            spacing: 6px;
             alignment: space-between;
 
             Text {
@@ -401,9 +432,32 @@ export component ProcessesPage inherits VerticalLayout {
             }
 
             HorizontalLayout {
-                spacing: 8px;
+                spacing: 6px;
                 VButton {
-                    text: @tr("Abrir ubicación");
+                    text: @tr("Suspender");
+                    enabled: ProcessesState.selected-pid > 0;
+                    clicked => { ProcessesState.suspend-selected(); }
+                }
+                VButton {
+                    text: @tr("Reanudar");
+                    enabled: ProcessesState.selected-pid > 0;
+                    clicked => { ProcessesState.resume-selected(); }
+                }
+                VComboBox {
+                    width: 96px;
+                    model: [@tr("Baja"), @tr("Normal"), @tr("Alta")];
+                    current-index: 1;
+                    enabled: ProcessesState.selected-pid > 0;
+                    selected(_val) => {
+                        ProcessesState.set-priority(
+                            self.current-index == 0 ? "low"
+                          : self.current-index == 2 ? "high"
+                          : "normal"
+                        );
+                    }
+                }
+                VButton {
+                    text: @tr("Ubicación");
                     enabled: ProcessesState.selected-path != "";
                     clicked => { ProcessesState.open-location(); }
                 }
@@ -413,17 +467,17 @@ export component ProcessesPage inherits VerticalLayout {
                     clicked => { ProcessesState.open-properties(); }
                 }
                 VButton {
-                    text: @tr("Buscar en la web");
+                    text: @tr("Web");
                     enabled: ProcessesState.selected-pid > 0;
                     clicked => { ProcessesState.search-web(); }
                 }
                 VButton {
-                    text: @tr("Finalizar árbol");
+                    text: @tr("Árbol");
                     enabled: ProcessesState.selected-pid > 0;
                     clicked => { ProcessesState.kill-selected(true); }
                 }
                 VButton {
-                    text: @tr("Finalizar tarea");
+                    text: @tr("Finalizar");
                     danger: true;
                     enabled: ProcessesState.selected-pid > 0;
                     clicked => { ProcessesState.kill-selected(false); }

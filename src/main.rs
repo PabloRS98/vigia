@@ -238,6 +238,11 @@ fn main() {
     });
 
     #[cfg(feature = "snapshot")]
+    let is_snapshot = snapshot_path.is_some();
+    #[cfg(not(feature = "snapshot"))]
+    let is_snapshot = false;
+
+    #[cfg(feature = "snapshot")]
     let _snap_timer = if let Some(out_path) = snapshot_path {
         let weak = ui.as_weak();
         let sampler_snap = std::rc::Rc::clone(&sampler);
@@ -285,9 +290,57 @@ fn main() {
         None
     };
 
+    // Native system tray icon (skip during automated snapshots).
+    let _tray = if !is_snapshot {
+        if let Ok(tray) = VigiaTray::new() {
+            let weak_show = ui.as_weak();
+            let sampler_show = std::rc::Rc::clone(&sampler);
+            tray.on_show_app(move || {
+                if let Some(ui) = weak_show.upgrade() {
+                    let _ = ui.show();
+                    restore_window(&ui);
+                    sampler_show.set_window_visible(true);
+                }
+            });
+
+            let weak_hide = ui.as_weak();
+            let sampler_hide = std::rc::Rc::clone(&sampler);
+            tray.on_hide_app(move || {
+                if let Some(ui) = weak_hide.upgrade() {
+                    let _ = ui.hide();
+                    sampler_hide.set_window_visible(false);
+                }
+            });
+
+            tray.on_quit_app(|| {
+                let _ = slint::quit_event_loop();
+            });
+
+            let _ = tray.show();
+            Some(tray)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
     ui.run().expect("Error en el bucle de eventos");
     sampler.shutdown();
     core::logging::log_line("INFO", "Vigía exited cleanly");
+}
+
+fn restore_window(ui: &AppWindow) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    if let Ok(handle) = ui.window().window_handle().window_handle()
+        && let RawWindowHandle::Win32(win32) = handle.as_raw()
+    {
+        let hwnd = HWND(win32.hwnd.get() as *mut _);
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+            let _ = SetForegroundWindow(hwnd);
+        }
+    }
 }
 
 fn is_window_minimized(ui: &AppWindow) -> bool {

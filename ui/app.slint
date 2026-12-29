@@ -182,3 +182,29 @@ export component AppWindow inherits Window {
         height: parent.height;
     }
 }
+
+export component VigiaTray inherits SystemTrayIcon {
+    icon: @image-url("../assets/vigia.png");
+    tooltip: @tr("Vigía — Monitor y optimizador");
+    clicked => { root.show-app(); }
+
+    Menu {
+        MenuItem {
+            title: @tr("Abrir Vigía");
+            activated => { root.show-app(); }
+        }
+        MenuItem {
+            title: @tr("Ocultar en bandeja");
+            activated => { root.hide-app(); }
+        }
+        MenuSeparator {}
+        MenuItem {
+            title: @tr("Salir");
+            activated => { root.quit-app(); }
+        }
+    }
+
+    callback show-app();
+    callback hide-app();
+    callback quit-app();
+}

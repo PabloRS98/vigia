@@ -3,7 +3,8 @@
 
 use crate::core::format::{format_bytes, format_percent, format_rate};
 use crate::core::processes::{
-    ProcessGroup, classify, kill_process, kill_process_tree, visible_app_pids,
+    ProcessGroup, classify, find_file_locks, kill_process, kill_process_tree, resume_process,
+    set_process_priority, suspend_process, visible_app_pids,
 };
 use crate::core::sampler::{ProcessSample, SystemSnapshot};
 use crate::core::settings::{CustomProcessGroup, Settings};
@@ -155,6 +156,93 @@ pub fn wire(ui: &AppWindow) {
                 Ok(()) => crate::app::show_toast(ui, "success", "Proceso finalizado"),
                 Err(e) => crate::app::show_toast(ui, "error", &e.to_string()),
             }
+        });
+    });
+
+    let weak = ui.as_weak();
+    state.on_suspend_selected(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let pid = ui.global::<ProcessesState>().get_selected_pid();
+        if pid <= 0 {
+            return;
+        }
+        match suspend_process(pid as u32) {
+            Ok(()) => crate::app::show_toast(&ui, "info", &format!("Proceso {pid} suspendido")),
+            Err(e) => crate::app::show_toast(&ui, "error", &e.to_string()),
+        }
+    });
+
+    let weak = ui.as_weak();
+    state.on_resume_selected(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let pid = ui.global::<ProcessesState>().get_selected_pid();
+        if pid <= 0 {
+            return;
+        }
+        match resume_process(pid as u32) {
+            Ok(()) => crate::app::show_toast(&ui, "success", &format!("Proceso {pid} reanudado")),
+            Err(e) => crate::app::show_toast(&ui, "error", &e.to_string()),
+        }
+    });
+
+    let weak = ui.as_weak();
+    state.on_set_priority(move |level| {
+        let Some(ui) = weak.upgrade() else { return };
+        let pid = ui.global::<ProcessesState>().get_selected_pid();
+        if pid <= 0 {
+            return;
+        }
+        match set_process_priority(pid as u32, level.as_str()) {
+            Ok(()) => crate::app::show_toast(
+                &ui,
+                "success",
+                &format!("Prioridad de PID {pid} actualizada"),
+            ),
+            Err(e) => crate::app::show_toast(&ui, "error", &e.to_string()),
+        }
+    });
+
+    let weak = ui.as_weak();
+    state.on_check_file_locks(move |raw_path| {
+        let Some(ui) = weak.upgrade() else { return };
+        let cleaned = raw_path.trim().trim_matches('"').to_string();
+        if cleaned.is_empty() {
+            return;
+        }
+        let weak_bg = ui.as_weak();
+        std::thread::spawn(move || {
+            let res = find_file_locks(Path::new(&cleaned));
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(ui) = weak_bg.upgrade() else { return };
+                match res {
+                    Ok(locks) if locks.is_empty() => {
+                        crate::app::show_toast(
+                            &ui,
+                            "success",
+                            "Ningún proceso está bloqueando ese archivo",
+                        );
+                    }
+                    Ok(locks) => {
+                        let summary = locks
+                            .iter()
+                            .take(4)
+                            .map(|l| format!("{} ({})", l.app_name, l.pid))
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        if let Some(first) = locks.first() {
+                            let st = ui.global::<ProcessesState>();
+                            st.set_selected_pid(first.pid as i32);
+                            st.set_selected_name(first.app_name.clone().into());
+                        }
+                        crate::app::show_toast(
+                            &ui,
+                            "warning",
+                            &format!("Bloqueado por: {summary}"),
+                        );
+                    }
+                    Err(e) => crate::app::show_toast(&ui, "error", &e.to_string()),
+                }
+            });
         });
     });
 
