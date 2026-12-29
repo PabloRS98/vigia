@@ -1,0 +1,55 @@
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Card } from "card.slint";
+
+export component EmptyState inherits VerticalLayout {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> description;
+
+    vertical-stretch: 1;
+    alignment: center;
+
+    HorizontalLayout {
+        alignment: center;
+        Card {
+            width: 420px;
+            pad: 28px;
+
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 56px;
+                    height: 56px;
+                    border-radius: 28px;
+                    background: Theme.accent-soft;
+
+                    Text {
+                        text: root.icon;
+                        font-family: Icons.font;
+                        font-size: 24px;
+                        color: Theme.accent;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            Text {
+                text: root.title;
+                font-size: 16px;
+                font-weight: 600;
+                color: Theme.text;
+                horizontal-alignment: center;
+            }
+
+            Text {
+                text: root.description;
+                font-size: 12px;
+                color: Theme.text-muted;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

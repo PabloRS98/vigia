@@ -1,6 +1,7 @@
-import { Button, ListView } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Badge } from "../components/badge.slint";
+import { VButton } from "../components/button.slint";
 import { ToggleSwitch } from "../components/toggle-switch.slint";
 import { TweakRow } from "privacy.slint";
 
@@ -39,7 +40,7 @@ export component CustomizePage inherits VerticalLayout {
             }
         }
 
-        Button {
+        VButton {
             text: @tr("Reiniciar Explorador");
             clicked => { CustomizeState.restart-explorer(); }
         }

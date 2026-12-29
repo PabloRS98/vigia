@@ -1,7 +1,10 @@
-import { Button, ListView } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
 import { Badge } from "../components/badge.slint";
+import { VButton } from "../components/button.slint";
 import { ToggleSwitch } from "../components/toggle-switch.slint";
+import { EmptyState } from "../components/empty-state.slint";
 
 export struct StartupRow {
     index: int,
@@ -35,7 +38,7 @@ export component StartupPage inherits VerticalLayout {
             vertical-alignment: center;
         }
 
-        Button {
+        VButton {
             text: @tr("Actualizar");
             clicked => { StartupState.refresh(); }
         }
@@ -71,7 +74,13 @@ export component StartupPage inherits VerticalLayout {
                 }
             }
 
-            ListView {
+            if StartupState.rows.length == 0 : EmptyState {
+                icon: Icons.startup;
+                title: @tr("Sin elementos de arranque");
+                description: @tr("No hay programas en el arranque que coincidan con el filtro.");
+            }
+
+            if StartupState.rows.length > 0 : ListView {
                 vertical-stretch: 1;
                 for item in StartupState.rows : Rectangle {
                     height: 44px;

@@ -1,0 +1,43 @@
+import { Theme } from "../theme.slint";
+
+export component VButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary: false;
+    in property <bool> danger: false;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    height: 32px;
+    min-width: label-text.preferred-width + 28px;
+    border-radius: Theme.radius-sm;
+    opacity: root.enabled ? 1.0 : 0.5;
+
+    background: !root.enabled
+        ? (root.primary ? Theme.accent : (root.danger ? Theme.danger : Theme.control-bg))
+        : root.primary
+            ? (touch.pressed ? Theme.accent-hover : (touch.has-hover ? Theme.accent-hover : Theme.accent))
+            : root.danger
+                ? (touch.pressed ? Theme.danger-hover : (touch.has-hover ? Theme.danger-hover : Theme.danger))
+                : (touch.pressed ? Theme.control-pressed : (touch.has-hover ? Theme.control-hover : Theme.control-bg));
+
+    border-width: (root.primary || root.danger) ? 0px : 1px;
+    border-color: touch.has-hover && root.enabled ? Theme.accent : Theme.border;
+
+    animate background { duration: 120ms; }
+    animate border-color { duration: 120ms; }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+
+    label-text := Text {
+        text: root.text;
+        font-size: 12px;
+        font-weight: (root.primary || root.danger) ? 600 : 500;
+        color: (root.primary || root.danger) ? Theme.on-accent : Theme.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}

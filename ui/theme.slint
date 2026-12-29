@@ -6,26 +6,33 @@ export global Theme {
                                : scheme-override == 2 ? false
                                : Palette.color-scheme == ColorScheme.dark;
 
-    out property <color> bg: is-dark ? #1b1d22 : #f5f7fa;
+    out property <color> bg: is-dark ? #1b1d22 : #f4f6fa;
     out property <color> surface: is-dark ? #20232a : #ffffff;
-    out property <color> surface-alt: is-dark ? #272b34 : #f0f2f6;
-    out property <color> sidebar-bg: is-dark ? #171a20 : #eaedf2;
-    out property <color> border: is-dark ? #323742 : #dce1ea;
-    out property <color> border-subtle: is-dark ? #292d36 : #e6eaf0;
+    out property <color> surface-alt: is-dark ? #272b34 : #eef1f6;
+    out property <color> surface-hover: is-dark ? #2e333e : #e5eaf2;
+    out property <color> control-bg: is-dark ? #2a2f3a : #ffffff;
+    out property <color> control-hover: is-dark ? #343a47 : #f1f4f9;
+    out property <color> control-pressed: is-dark ? #232730 : #e4e8f0;
+    out property <color> sidebar-bg: is-dark ? #171a20 : #e9edf4;
+    out property <color> border: is-dark ? #323742 : #d5dce6;
+    out property <color> border-subtle: is-dark ? #292d36 : #e3e8f0;
+    out property <color> overlay: is-dark ? #00000078 : #0f172a40;
 
-    out property <color> text: is-dark ? #eef1f6 : #1a1d24;
-    out property <color> text-muted: is-dark ? #9aa3b2 : #5c6575;
-    out property <color> text-subtle: is-dark ? #6f7887 : #8891a1;
+    out property <color> text: is-dark ? #eef1f6 : #181c24;
+    out property <color> text-muted: is-dark ? #9aa3b2 : #566070;
+    out property <color> text-subtle: is-dark ? #6f7887 : #7e8899;
 
-    out property <color> accent: #3b82f6;
-    out property <color> accent-hover: #2563eb;
+    out property <color> accent: is-dark ? #3b82f6 : #2563eb;
+    out property <color> accent-hover: is-dark ? #2563eb : #1d4ed8;
     out property <color> accent-soft: is-dark ? #1e3a5f : #dbeafe;
+    out property <color> on-accent: #ffffff;
 
-    out property <color> success: #22c55e;
+    out property <color> success: is-dark ? #22c55e : #16a34a;
     out property <color> success-soft: is-dark ? #143624 : #dcfce7;
-    out property <color> warning: #f59e0b;
+    out property <color> warning: is-dark ? #f59e0b : #d97706;
     out property <color> warning-soft: is-dark ? #3d2c10 : #fef3c7;
-    out property <color> danger: #ef4444;
+    out property <color> danger: is-dark ? #ef4444 : #dc2626;
+    out property <color> danger-hover: is-dark ? #dc2626 : #b91c1c;
     out property <color> danger-soft: is-dark ? #421a1a : #fee2e2;
 
     out property <length> radius: 8px;

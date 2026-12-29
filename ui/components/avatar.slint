@@ -1,0 +1,30 @@
+import { Theme } from "../theme.slint";
+
+export component AppAvatar inherits Rectangle {
+    in property <image> icon;
+    in property <bool> has-icon: false;
+    in property <string> initial: "?";
+    in property <length> size: 18px;
+
+    width: root.size;
+    height: root.size;
+    border-radius: 4px;
+    background: root.has-icon ? transparent : Theme.accent-soft;
+    clip: true;
+
+    if root.has-icon : Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.icon;
+        image-fit: contain;
+    }
+
+    if !root.has-icon : Text {
+        text: root.initial;
+        font-size: 10px;
+        font-weight: 700;
+        color: Theme.accent;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}

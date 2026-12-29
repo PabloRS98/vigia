@@ -1,7 +1,8 @@
-import { Button, ListView } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { Card } from "../components/card.slint";
+import { VButton } from "../components/button.slint";
+import { EmptyState } from "../components/empty-state.slint";
 
 export struct BackupRow {
     id: string,
@@ -34,50 +35,21 @@ export component HistoryPage inherits VerticalLayout {
 
         HorizontalLayout {
             spacing: 8px;
-            Button {
+            VButton {
                 text: @tr("Abrir Restaurar sistema");
                 clicked => { HistoryState.open-restore-ui(); }
             }
-            Button {
+            VButton {
                 text: @tr("Actualizar");
                 clicked => { HistoryState.refresh(); }
             }
         }
     }
 
-    if HistoryState.rows.length == 0 : VerticalLayout {
-        vertical-stretch: 1;
-        alignment: center;
-        HorizontalLayout {
-            alignment: center;
-            Card {
-                width: 420px;
-                pad: 28px;
-                HorizontalLayout {
-                    alignment: center;
-                    Text {
-                        text: Icons.history;
-                        font-family: Icons.font;
-                        font-size: 28px;
-                        color: Theme.accent;
-                    }
-                }
-                Text {
-                    text: @tr("Sin cambios registrados");
-                    font-size: 16px;
-                    font-weight: 600;
-                    color: Theme.text;
-                    horizontal-alignment: center;
-                }
-                Text {
-                    text: @tr("Cuando apliques ajustes de privacidad u optimización, Vigía guardará aquí una copia para que puedas deshacerlos en un clic.");
-                    font-size: 12px;
-                    color: Theme.text-muted;
-                    horizontal-alignment: center;
-                    wrap: word-wrap;
-                }
-            }
-        }
+    if HistoryState.rows.length == 0 : EmptyState {
+        icon: Icons.history;
+        title: @tr("Sin cambios registrados");
+        description: @tr("Cuando apliques ajustes de privacidad u optimización, Vigía guardará aquí una copia para que puedas deshacerlos en un clic.");
     }
 
     if HistoryState.rows.length > 0 : Rectangle {
@@ -120,7 +92,7 @@ export component HistoryPage inherits VerticalLayout {
 
                     VerticalLayout {
                         alignment: center;
-                        Button {
+                        VButton {
                             text: @tr("Deshacer");
                             clicked => { HistoryState.undo-backup(b.id); }
                         }

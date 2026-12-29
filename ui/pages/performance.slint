@@ -194,31 +194,85 @@ export component PerformancePage inherits HorizontalLayout {
                 font-weight: 600;
                 color: Theme.text;
             }
-            // Modern stat tile list (2-up feeling via crisp pill rows)
-            for row in PerfState.info-rows : Rectangle {
-                height: 30px;
-                border-radius: 6px;
-                background: Theme.surface-alt;
-                HorizontalLayout {
-                    padding-left: 12px;
-                    padding-right: 12px;
-                    spacing: 12px;
-                    Text {
-                        text: row.label;
-                        font-size: 12px;
-                        color: Theme.text-muted;
-                        width: 170px;
-                        vertical-alignment: center;
+            // Two-column stat card grid for hardware & system metrics
+            HorizontalLayout {
+                spacing: 8px;
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 0px;
+                    alignment: start;
+                    for row[idx] in PerfState.info-rows : Rectangle {
+                        visible: mod(idx, 2) == 0;
+                        height: mod(idx, 2) == 0 ? 52px : 0px;
+                        background: transparent;
+                        Rectangle {
+                            y: 0px;
+                            width: parent.width;
+                            height: mod(idx, 2) == 0 ? 44px : 0px;
+                            border-radius: 6px;
+                            background: Theme.surface-alt;
+                            border-width: mod(idx, 2) == 0 ? 1px : 0px;
+                            border-color: Theme.border-subtle;
+                            VerticalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                alignment: center;
+                                spacing: 1px;
+                                Text {
+                                    text: row.label;
+                                    font-size: 10px;
+                                    color: Theme.text-muted;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: row.value;
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    color: Theme.text;
+                                    overflow: elide;
+                                }
+                            }
+                        }
                     }
-                    Text {
-                        text: row.value;
-                        font-size: 12px;
-                        font-weight: 600;
-                        color: Theme.text;
-                        vertical-alignment: center;
-                        horizontal-alignment: right;
-                        overflow: elide;
-                        horizontal-stretch: 1;
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 0px;
+                    alignment: start;
+                    for row[idx] in PerfState.info-rows : Rectangle {
+                        visible: mod(idx, 2) == 1;
+                        height: mod(idx, 2) == 1 ? 52px : 0px;
+                        background: transparent;
+                        Rectangle {
+                            y: 0px;
+                            width: parent.width;
+                            height: mod(idx, 2) == 1 ? 44px : 0px;
+                            border-radius: 6px;
+                            background: Theme.surface-alt;
+                            border-width: mod(idx, 2) == 1 ? 1px : 0px;
+                            border-color: Theme.border-subtle;
+                            VerticalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                alignment: center;
+                                spacing: 1px;
+                                Text {
+                                    text: row.label;
+                                    font-size: 10px;
+                                    color: Theme.text-muted;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: row.value;
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    color: Theme.text;
+                                    overflow: elide;
+                                }
+                            }
+                        }
                     }
                 }
             }

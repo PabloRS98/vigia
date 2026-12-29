@@ -1,0 +1,62 @@
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+
+export component VCheckBox inherits Rectangle {
+    in-out property <bool> checked: false;
+    in property <string> text: "";
+    in property <bool> enabled: true;
+    callback toggled(bool);
+
+    height: 24px;
+    min-width: layout.preferred-width;
+    opacity: root.enabled ? 1.0 : 0.5;
+    background: transparent;
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+
+    layout := HorizontalLayout {
+        spacing: root.text == "" ? 0px : 8px;
+        alignment: start;
+
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 18px;
+                height: 18px;
+                border-radius: 4px;
+                background: root.checked
+                    ? (touch.has-hover && root.enabled ? Theme.accent-hover : Theme.accent)
+                    : (touch.has-hover && root.enabled ? Theme.control-hover : Theme.control-bg);
+                border-width: root.checked ? 0px : 1px;
+                border-color: touch.has-hover && root.enabled ? Theme.accent : Theme.border;
+
+                animate background { duration: 100ms; }
+                animate border-color { duration: 100ms; }
+
+                if root.checked : Text {
+                    text: Icons.check;
+                    font-family: Icons.font;
+                    font-size: 10px;
+                    font-weight: 700;
+                    color: Theme.on-accent;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        if root.text != "" : label-text := Text {
+            text: root.text;
+            font-size: 12px;
+            color: Theme.text;
+            vertical-alignment: center;
+        }
+    }
+}

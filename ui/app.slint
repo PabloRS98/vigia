@@ -1,8 +1,9 @@
-import { Button, LineEdit, Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
 import { Sidebar } from "components/sidebar.slint";
 import { Badge } from "components/badge.slint";
+import { VButton } from "components/button.slint";
+import { VLineEdit } from "components/input.slint";
 import { Toast, ToastBar } from "components/toast.slint";
 import { Confirm, ConfirmDialog } from "components/confirm-dialog.slint";
 import { ProcessesPage, ProcessesState, ProcessRow } from "pages/processes.slint";
@@ -101,9 +102,10 @@ export component AppWindow inherits Window {
 
                         if Nav.show-search : VerticalLayout {
                             alignment: center;
-                            LineEdit {
+                            VLineEdit {
                                 width: 240px;
                                 height: 32px;
+                                show-search-icon: true;
                                 placeholder-text: @tr("Buscar…");
                                 text <=> Nav.search-query;
                                 edited(val) => { Nav.search-changed(val); }
@@ -135,7 +137,7 @@ export component AppWindow inherits Window {
 
                             VerticalLayout {
                                 alignment: center;
-                                Button {
+                                VButton {
                                     text: @tr("Reiniciar como administrador");
                                     height: 30px;
                                     clicked => { AdminInfo.relaunch-as-admin(); }

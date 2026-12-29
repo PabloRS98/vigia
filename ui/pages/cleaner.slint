@@ -1,7 +1,12 @@
-import { Button, CheckBox, ComboBox, ListView } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
 import { Badge } from "../components/badge.slint";
 import { Card } from "../components/card.slint";
+import { VButton } from "../components/button.slint";
+import { VCheckBox } from "../components/checkbox.slint";
+import { VComboBox } from "../components/combobox.slint";
+import { EmptyState } from "../components/empty-state.slint";
 
 export struct CleanerRow {
     id: string,
@@ -112,16 +117,16 @@ export component CleanerPage inherits VerticalLayout {
 
         if CleanerState.active-tab == 0 : HorizontalLayout {
             spacing: 8px;
-            Button {
+            VButton {
                 text: @tr("Liberador avanzado");
                 clicked => { CleanerState.open-cleanmgr(); }
             }
-            Button {
+            VButton {
                 text: CleanerState.scanning ? @tr("Analizando…") : @tr("Analizar");
                 enabled: !CleanerState.scanning && !CleanerState.cleaning;
                 clicked => { CleanerState.analyze(); }
             }
-            Button {
+            VButton {
                 text: CleanerState.cleaning ? @tr("Limpiando…") : @tr("Limpiar seleccionados");
                 primary: true;
                 enabled: !CleanerState.scanning && !CleanerState.cleaning;
@@ -131,18 +136,18 @@ export component CleanerPage inherits VerticalLayout {
 
         if CleanerState.active-tab == 2 : HorizontalLayout {
             spacing: 8px;
-            ComboBox {
-                width: 170px;
+            VComboBox {
+                width: 180px;
                 model: CleanerState.large-roots;
                 current-index: CleanerState.selected-root-index;
                 enabled: !CleanerState.scanning-large;
                 selected(_val) => { CleanerState.select-large-root(self.current-index); }
             }
-            if CleanerState.scanning-large : Button {
+            if CleanerState.scanning-large : VButton {
                 text: @tr("Cancelar");
                 clicked => { CleanerState.cancel-large(); }
             }
-            Button {
+            VButton {
                 text: CleanerState.scanning-large ? @tr("Buscando…") : @tr("Buscar > 100 MB");
                 primary: true;
                 enabled: !CleanerState.scanning-large;
@@ -199,11 +204,12 @@ export component CleanerPage inherits VerticalLayout {
                         spacing: 10px;
 
                         VerticalLayout {
+                            width: 24px;
                             alignment: center;
-                            CheckBox {
+                            VCheckBox {
                                 checked: row.checked;
                                 enabled: !row.browser-open;
-                                toggled => { CleanerState.toggle-row(row.id, self.checked); }
+                                toggled(v) => { CleanerState.toggle-row(row.id, v); }
                             }
                         }
 
@@ -326,7 +332,13 @@ export component CleanerPage inherits VerticalLayout {
             }
         }
 
-        Rectangle {
+        if CleanerState.active-tab == 2 && CleanerState.large-files.length == 0 : EmptyState {
+            icon: Icons.cleaner;
+            title: @tr("Sin archivos grandes en la lista");
+            description: @tr("Selecciona una unidad arriba y pulsa «Buscar > 100 MB» para localizar los archivos que más espacio ocupan.");
+        }
+
+        if CleanerState.active-tab == 2 && CleanerState.large-files.length > 0 : Rectangle {
             vertical-stretch: 1;
             background: Theme.surface;
             border-radius: Theme.radius;
@@ -378,15 +390,16 @@ export component CleanerPage inherits VerticalLayout {
 
                         VerticalLayout {
                             alignment: center;
-                            Button {
+                            VButton {
                                 text: @tr("Abrir");
                                 clicked => { CleanerState.open-large-location(f.path); }
                             }
                         }
                         VerticalLayout {
                             alignment: center;
-                            Button {
+                            VButton {
                                 text: @tr("Papelera");
+                                danger: true;
                                 clicked => { CleanerState.recycle-large(f.path); }
                             }
                         }

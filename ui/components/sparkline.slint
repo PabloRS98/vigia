@@ -7,27 +7,32 @@ export component Sparkline inherits Rectangle {
     in property <color> fill: Theme.accent-soft;
     in property <bool> show-grid: false;
 
-    background: transparent;
+    background: show-grid ? Theme.surface-alt : transparent;
     border-radius: 6px;
+    border-width: show-grid ? 1px : 0px;
+    border-color: Theme.border-subtle;
     clip: true;
 
     if show-grid : Rectangle {
         y: parent.height * 0.25;
         width: parent.width;
         height: 1px;
-        background: Theme.border-subtle;
+        background: Theme.border;
+        opacity: 0.45;
     }
     if show-grid : Rectangle {
         y: parent.height * 0.50;
         width: parent.width;
         height: 1px;
-        background: Theme.border-subtle;
+        background: Theme.border;
+        opacity: 0.45;
     }
     if show-grid : Rectangle {
         y: parent.height * 0.75;
         width: parent.width;
         height: 1px;
-        background: Theme.border-subtle;
+        background: Theme.border;
+        opacity: 0.45;
     }
 
     Path {
@@ -51,7 +56,30 @@ export component Sparkline inherits Rectangle {
         viewbox-height: 100;
         commands: root.line-path;
         stroke: root.stroke;
-        stroke-width: 2px;
+        stroke-width: show-grid ? 2.2px : 1.8px;
         fill: transparent;
+    }
+
+    // Subtle scale labels for large performance charts
+    if show-grid : Text {
+        x: 8px;
+        y: 4px;
+        text: "100 %";
+        font-size: 10px;
+        color: Theme.text-subtle;
+    }
+    if show-grid : Text {
+        x: 8px;
+        y: parent.height * 0.50 - 14px;
+        text: "50 %";
+        font-size: 10px;
+        color: Theme.text-subtle;
+    }
+    if show-grid : Text {
+        x: 8px;
+        y: parent.height - 16px;
+        text: "0 %";
+        font-size: 10px;
+        color: Theme.text-subtle;
     }
 }

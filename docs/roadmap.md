@@ -51,12 +51,12 @@ Roadmap consolidado a partir de la **auditoría técnica de Neon** y la **invest
 
 > Objetivo: que toda la app se sienta pulida, coherente y nativa de Windows 11 tanto en modo oscuro como en modo claro.
 
-- [ ] **Consistencia total en modo claro**: sustituir los widgets nativos que ignoran `Theme.scheme-override` (`LineEdit`, `Button`, `CheckBox`, `ComboBox`) por estilos/componentes alineados con `Theme`.
-- [ ] **Gráficos a ancho completo y más legibles**: asegurar que los `Sparkline` ocupen el 100 % horizontal de la tarjeta en *Rendimiento*, con etiquetas de escala (0 % / 50 % / 100 %), tooltips al pasar el ratón y bordes suaves.
-- [ ] **Iconos reales de procesos y apps** (`SHGetFileInfoW` con caché por ruta y avatar con inicial si no hay icono).
-- [ ] **Estética unificada**: revisar espaciados, jerarquía tipográfica, estados vacíos con ilustración/guía clara, `ConfirmDialog` estilizado y `Toast` con auto-ocultado y animación de entrada/salida.
-- [ ] **Pulido de paneles de hardware**: cuadrícula real de tarjetas en *Rendimiento* (2 columnas) para CPU, Memoria, Disco y GPU (incl. temperaturas y barras sutiles de uso).
-- [ ] **Transiciones suaves** al cambiar de sección, pestaña y modo *Simple / Avanzado*.
+- [x] **Consistencia total en modo claro**: sustituir los widgets nativos que ignoran `Theme.scheme-override` (`LineEdit`, `Button`, `CheckBox`, `ComboBox`) por estilos/componentes alineados con `Theme`.
+- [x] **Gráficos a ancho completo y más legibles**: asegurar que los `Sparkline` ocupen el 100 % horizontal de la tarjeta en *Rendimiento*, con etiquetas de escala (0 % / 50 % / 100 %), marco y bordes suaves.
+- [x] **Iconos reales de procesos** (`SHGetFileInfoW` con caché por ruta y avatar con inicial si no hay icono).
+- [x] **Estética unificada**: revisar espaciados, jerarquía tipográfica, estados vacíos (`EmptyState`) en todas las listas, `ConfirmDialog` estilizado con variante `danger` y `Toast` con auto-ocultado y animación de opacidad.
+- [x] **Pulido de paneles de hardware**: cuadrícula real de tarjetas en *Rendimiento* (2 columnas alineadas) para CPU, Memoria, Disco y GPU (incl. temperaturas).
+- [x] **Transiciones suaves** en botones, campos, checkboxes, `Toast` y `ConfirmDialog`.
 - [ ] **Refinamiento del logo e iconos** en barra de tareas, cabecera y bandeja del sistema (versión oscura/clara del icono si mejora el contraste).
 
 ---

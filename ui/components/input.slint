@@ -1,0 +1,75 @@
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+
+export component VLineEdit inherits Rectangle {
+    in-out property <string> text: "";
+    in property <string> placeholder-text: "";
+    in property <bool> show-search-icon: false;
+    callback edited(string);
+
+    height: 32px;
+    border-radius: Theme.radius-sm;
+    background: Theme.control-bg;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.border;
+    clip: true;
+
+    animate border-color { duration: 120ms; }
+
+    HorizontalLayout {
+        padding-left: root.show-search-icon ? 10px : 10px;
+        padding-right: 8px;
+        spacing: 6px;
+
+        if root.show-search-icon : Text {
+            text: "\u{E721}";
+            font-family: Icons.font;
+            font-size: 12px;
+            color: input.has-focus ? Theme.accent : Theme.text-subtle;
+            vertical-alignment: center;
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+            clip: true;
+
+            if root.text == "" : Text {
+                text: root.placeholder-text;
+                font-size: 12px;
+                color: Theme.text-subtle;
+                vertical-alignment: center;
+                height: parent.height;
+                width: parent.width;
+                overflow: elide;
+            }
+
+            input := TextInput {
+                width: parent.width;
+                height: parent.height;
+                text <=> root.text;
+                font-size: 12px;
+                color: Theme.text;
+                vertical-alignment: center;
+                single-line: true;
+                edited => { root.edited(self.text); }
+            }
+        }
+
+        if root.text != "" : TouchArea {
+            width: 18px;
+            mouse-cursor: pointer;
+            clicked => {
+                root.text = "";
+                root.edited("");
+            }
+            Text {
+                text: Icons.close;
+                font-family: Icons.font;
+                font-size: 9px;
+                color: Theme.text-subtle;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+}

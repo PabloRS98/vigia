@@ -9,7 +9,8 @@ export global Toast {
 }
 
 export component ToastBar inherits Rectangle {
-    visible: Toast.visible;
+    opacity: Toast.visible ? 1.0 : 0.0;
+    visible: self.opacity > 0.01;
     width: 460px;
     height: 44px;
     border-radius: Theme.radius;
@@ -22,6 +23,8 @@ export component ToastBar inherits Rectangle {
                 : Toast.kind == "warning" ? Theme.warning
                 : Toast.kind == "error" ? Theme.danger
                 : Theme.accent;
+
+    animate opacity { duration: 180ms; easing: ease-out; }
 
     HorizontalLayout {
         padding-left: 14px;
@@ -46,6 +49,7 @@ export component ToastBar inherits Rectangle {
         Text {
             text: Toast.message;
             font-size: 13px;
+            font-weight: 500;
             color: Theme.text;
             vertical-alignment: center;
             overflow: elide;

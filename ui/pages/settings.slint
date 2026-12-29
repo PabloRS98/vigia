@@ -1,6 +1,8 @@
-import { Button, ComboBox, ScrollView } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Card } from "../components/card.slint";
+import { VButton } from "../components/button.slint";
+import { VComboBox } from "../components/combobox.slint";
 import { ToggleSwitch } from "../components/toggle-switch.slint";
 import { Badge } from "../components/badge.slint";
 
@@ -80,7 +82,7 @@ export component SettingsPage inherits ScrollView {
             SettingRow {
                 title: @tr("Tema");
                 description: @tr("Elige entre seguir el tema del sistema, oscuro o claro.");
-                ComboBox {
+                VComboBox {
                     width: 170px;
                     model: [@tr("Sistema"), @tr("Oscuro"), @tr("Claro")];
                     current-index: SettingsState.theme-index;
@@ -100,7 +102,7 @@ export component SettingsPage inherits ScrollView {
             SettingRow {
                 title: @tr("Frecuencia de actualización");
                 description: @tr("Intervalo de muestreo para Procesos y Rendimiento.");
-                ComboBox {
+                VComboBox {
                     width: 170px;
                     model: ["500 ms", "1000 ms", "2000 ms"];
                     current-index: SettingsState.refresh-index;
@@ -195,16 +197,16 @@ export component SettingsPage inherits ScrollView {
                 }
                 HorizontalLayout {
                     spacing: 8px;
-                    Button {
+                    VButton {
                         text: @tr("Ver en GitHub");
                         clicked => { SettingsState.open-releases(); }
                     }
-                    Button {
+                    VButton {
                         text: SettingsState.checking-updates ? @tr("Buscando…") : @tr("Buscar actualizaciones");
                         enabled: !SettingsState.checking-updates && !SettingsState.updating;
                         clicked => { SettingsState.check-updates(); }
                     }
-                    if SettingsState.update-available : Button {
+                    if SettingsState.update-available : VButton {
                         text: SettingsState.updating ? @tr("Actualizando…") : @tr("Actualizar ahora");
                         primary: true;
                         enabled: !SettingsState.updating;

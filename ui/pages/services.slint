@@ -1,6 +1,10 @@
-import { Button, CheckBox, ListView } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
 import { Badge } from "../components/badge.slint";
+import { VButton } from "../components/button.slint";
+import { VCheckBox } from "../components/checkbox.slint";
+import { EmptyState } from "../components/empty-state.slint";
 
 export struct ServiceRow {
     name: string,
@@ -39,14 +43,14 @@ export component ServicesPage inherits VerticalLayout {
                 color: Theme.text-muted;
                 vertical-alignment: center;
             }
-            CheckBox {
+            VCheckBox {
                 text: @tr("Ocultar servicios de Windows");
                 checked: ServicesState.hide-windows;
-                toggled => { ServicesState.toggle-hide-windows(self.checked); }
+                toggled(v) => { ServicesState.toggle-hide-windows(v); }
             }
         }
 
-        Button {
+        VButton {
             text: @tr("Actualizar");
             clicked => { ServicesState.refresh(); }
         }
@@ -82,7 +86,13 @@ export component ServicesPage inherits VerticalLayout {
                 }
             }
 
-            ListView {
+            if ServicesState.rows.length == 0 : EmptyState {
+                icon: Icons.services;
+                title: @tr("Sin servicios que mostrar");
+                description: @tr("No hay servicios que coincidan con el filtro actual.");
+            }
+
+            if ServicesState.rows.length > 0 : ListView {
                 vertical-stretch: 1;
                 for svc in ServicesState.rows : Rectangle {
                     height: 36px;
@@ -172,32 +182,33 @@ export component ServicesPage inherits VerticalLayout {
 
             HorizontalLayout {
                 spacing: 6px;
-                Button {
+                VButton {
                     text: @tr("Iniciar");
                     enabled: ServicesState.selected-name != "" && !ServicesState.selected-running;
                     clicked => { ServicesState.control-service("start"); }
                 }
-                Button {
+                VButton {
                     text: @tr("Detener");
+                    danger: true;
                     enabled: ServicesState.selected-name != "" && ServicesState.selected-running;
                     clicked => { ServicesState.control-service("stop"); }
                 }
-                Button {
+                VButton {
                     text: @tr("Reiniciar");
                     enabled: ServicesState.selected-name != "";
                     clicked => { ServicesState.control-service("restart"); }
                 }
-                Button {
+                VButton {
                     text: @tr("Automático");
                     enabled: ServicesState.selected-name != "";
                     clicked => { ServicesState.set-start-type("auto"); }
                 }
-                Button {
+                VButton {
                     text: @tr("Manual");
                     enabled: ServicesState.selected-name != "";
                     clicked => { ServicesState.set-start-type("demand"); }
                 }
-                Button {
+                VButton {
                     text: @tr("Deshabilitar");
                     enabled: ServicesState.selected-name != "";
                     clicked => { ServicesState.set-start-type("disabled"); }

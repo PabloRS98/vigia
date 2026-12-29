@@ -361,6 +361,9 @@ fn header_row(key: &str, label: &str, collapsed: bool, is_custom: bool) -> Proce
         is_custom,
         pid: 0,
         name: label.into(),
+        initial: "".into(),
+        has_icon: false,
+        icon: slint::Image::default(),
         cpu_text: "".into(),
         cpu_value: 0.0,
         mem_text: "".into(),
@@ -371,6 +374,16 @@ fn header_row(key: &str, label: &str, collapsed: bool, is_custom: bool) -> Proce
 }
 
 fn to_row(p: &ProcessSample) -> ProcessRow {
+    let icon_opt = crate::core::icons::get_exe_icon(&p.exe_path);
+    let has_icon = icon_opt.is_some();
+    let icon = icon_opt.unwrap_or_default();
+    let initial = p
+        .name
+        .chars()
+        .next()
+        .map(|c| c.to_ascii_uppercase().to_string())
+        .unwrap_or_else(|| "?".into());
+
     ProcessRow {
         is_header: false,
         group_key: "".into(),
@@ -378,6 +391,9 @@ fn to_row(p: &ProcessSample) -> ProcessRow {
         is_custom: false,
         pid: p.pid as i32,
         name: p.name.clone().into(),
+        initial: initial.into(),
+        has_icon,
+        icon,
         cpu_text: format_percent(p.cpu_percent).into(),
         cpu_value: p.cpu_percent,
         mem_text: format_bytes(p.memory_bytes).into(),

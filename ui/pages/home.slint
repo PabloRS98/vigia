@@ -1,7 +1,8 @@
-import { Button, ScrollView } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Card } from "../components/card.slint";
+import { VButton } from "../components/button.slint";
 import { DonutGauge } from "../components/donut-gauge.slint";
 
 export global HomeState {
@@ -111,7 +112,7 @@ component QuickCard inherits Card {
         color: Theme.text;
     }
 
-    Button {
+    VButton {
         text: root.action-label;
         clicked => { root.clicked(); }
     }
@@ -203,7 +204,7 @@ export component HomePage inherits ScrollView {
 
                 VerticalLayout {
                     alignment: center;
-                    Button {
+                    VButton {
                         text: @tr("Optimizar ahora");
                         primary: true;
                         height: 40px;

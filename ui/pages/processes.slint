@@ -1,7 +1,11 @@
-import { Button, CheckBox, LineEdit, ListView } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Card } from "../components/card.slint";
+import { VButton } from "../components/button.slint";
+import { VCheckBox } from "../components/checkbox.slint";
+import { VLineEdit } from "../components/input.slint";
+import { AppAvatar } from "../components/avatar.slint";
 
 export struct ProcessRow {
     is-header: bool,
@@ -10,6 +14,9 @@ export struct ProcessRow {
     is-custom: bool,
     pid: int,
     name: string,
+    initial: string,
+    has-icon: bool,
+    icon: image,
     cpu-text: string,
     cpu-value: float,
     mem-text: string,
@@ -99,29 +106,29 @@ export component ProcessesPage inherits VerticalLayout {
                 vertical-alignment: center;
             }
 
-            CheckBox {
+            VCheckBox {
                 text: @tr("Agrupar (clic en cabecera para minimizar)");
                 checked: ProcessesState.group-by-type;
-                toggled => { ProcessesState.toggle-group(self.checked); }
+                toggled(v) => { ProcessesState.toggle-group(v); }
             }
         }
 
         HorizontalLayout {
             spacing: 6px;
             alignment: end;
-            LineEdit {
+            VLineEdit {
                 width: 120px;
                 height: 28px;
                 placeholder-text: @tr("Nombre grupo");
                 text <=> ProcessesState.new-group-name;
             }
-            LineEdit {
+            VLineEdit {
                 width: 130px;
                 height: 28px;
                 placeholder-text: @tr("Filtro (ej. code)");
                 text <=> ProcessesState.new-group-pattern;
             }
-            Button {
+            VButton {
                 text: @tr("+ Grupo");
                 height: 28px;
                 enabled: ProcessesState.new-group-name != "" && ProcessesState.new-group-pattern != "";
@@ -284,14 +291,30 @@ export component ProcessesPage inherits VerticalLayout {
                     if !row.is-header : HorizontalLayout {
                         spacing: 0px;
 
-                        Text {
+                        HorizontalLayout {
                             horizontal-stretch: 1;
                             min-width: 260px;
-                            text: "  " + row.name;
-                            font-size: 13px;
-                            color: Theme.text;
-                            vertical-alignment: center;
-                            overflow: elide;
+                            padding-left: 10px;
+                            spacing: 8px;
+
+                            VerticalLayout {
+                                alignment: center;
+                                AppAvatar {
+                                    icon: row.icon;
+                                    has-icon: row.has-icon;
+                                    initial: row.initial;
+                                    size: 18px;
+                                }
+                            }
+
+                            Text {
+                                horizontal-stretch: 1;
+                                text: row.name;
+                                font-size: 13px;
+                                color: Theme.text;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
                         }
 
                         Text {
@@ -379,24 +402,24 @@ export component ProcessesPage inherits VerticalLayout {
 
             HorizontalLayout {
                 spacing: 8px;
-                Button {
+                VButton {
                     text: @tr("Abrir ubicación");
                     enabled: ProcessesState.selected-path != "";
                     clicked => { ProcessesState.open-location(); }
                 }
-                Button {
+                VButton {
                     text: @tr("Propiedades");
                     enabled: ProcessesState.selected-path != "";
                     clicked => { ProcessesState.open-properties(); }
                 }
-                Button {
+                VButton {
                     text: @tr("Buscar en la web");
                     enabled: ProcessesState.selected-pid > 0;
                     clicked => { ProcessesState.search-web(); }
                 }
-                Button {
+                VButton {
                     text: @tr("Finalizar tarea");
-                    primary: true;
+                    danger: true;
                     enabled: ProcessesState.selected-pid > 0;
                     clicked => { ProcessesState.kill-selected(false); }
                 }

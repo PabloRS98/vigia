@@ -1,7 +1,10 @@
-import { Button, CheckBox, ListView } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Badge } from "../components/badge.slint";
+import { VButton } from "../components/button.slint";
+import { VCheckBox } from "../components/checkbox.slint";
+import { EmptyState } from "../components/empty-state.slint";
 
 export struct AppRow {
     id: string,
@@ -118,24 +121,24 @@ export component AppsPage inherits VerticalLayout {
             spacing: 8px;
             if AppsState.active-tab == 0 : VerticalLayout {
                 alignment: center;
-                CheckBox {
+                VCheckBox {
                     text: @tr("Modo silencioso");
                     checked: AppsState.silent-mode;
-                    toggled => { AppsState.toggle-silent(self.checked); }
+                    toggled(v) => { AppsState.toggle-silent(v); }
                 }
             }
-            if AppsState.active-tab == 1 : Button {
+            if AppsState.active-tab == 1 : VButton {
                 text: @tr("Seleccionar bloatware");
                 clicked => { AppsState.select-bloatware(); }
             }
-            Button {
+            VButton {
                 text: @tr("Actualizar");
                 enabled: !AppsState.loading;
                 clicked => { AppsState.refresh(); }
             }
-            Button {
+            VButton {
                 text: @tr("Desinstalar") + " (" + AppsState.selected-count + ")";
-                primary: true;
+                danger: true;
                 enabled: AppsState.selected-count > 0 && !AppsState.loading;
                 clicked => { AppsState.uninstall-selected(); }
             }
@@ -201,7 +204,13 @@ export component AppsPage inherits VerticalLayout {
                 }
             }
 
-            ListView {
+            if AppsState.rows.length == 0 : EmptyState {
+                icon: Icons.apps;
+                title: AppsState.loading ? @tr("Cargando aplicaciones…") : @tr("Sin aplicaciones que mostrar");
+                description: @tr("No se encontraron programas que coincidan con el filtro actual.");
+            }
+
+            if AppsState.rows.length > 0 : ListView {
                 vertical-stretch: 1;
                 for app in AppsState.rows : Rectangle {
                     height: 46px;
@@ -219,9 +228,9 @@ export component AppsPage inherits VerticalLayout {
                         VerticalLayout {
                             width: 26px;
                             alignment: center;
-                            CheckBox {
+                            VCheckBox {
                                 checked: app.checked;
-                                toggled => { AppsState.toggle-row(app.id, self.checked); }
+                                toggled(v) => { AppsState.toggle-row(app.id, v); }
                             }
                         }
 

@@ -1,5 +1,6 @@
-import { Button } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { VButton } from "button.slint";
 
 export global Confirm {
     in-out property <bool> open: false;
@@ -12,8 +13,11 @@ export global Confirm {
 }
 
 export component ConfirmDialog inherits Rectangle {
-    visible: Confirm.open;
-    background: #00000066;
+    opacity: Confirm.open ? 1.0 : 0.0;
+    visible: self.opacity > 0.01;
+    background: Theme.overlay;
+
+    animate opacity { duration: 140ms; easing: ease-out; }
 
     TouchArea {
         // Swallow clicks behind the dialog.
@@ -22,20 +26,43 @@ export component ConfirmDialog inherits Rectangle {
     Rectangle {
         width: min(460px, parent.width - 48px);
         background: Theme.surface;
-        border-radius: 10px;
+        border-radius: 12px;
         border-width: 1px;
         border-color: Theme.border;
 
         VerticalLayout {
-            padding: 22px;
+            padding: 24px;
             spacing: 14px;
 
-            Text {
-                text: Confirm.title;
-                font-size: 17px;
-                font-weight: 600;
-                color: Theme.text;
-                wrap: word-wrap;
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: start;
+
+                Rectangle {
+                    width: 36px;
+                    height: 36px;
+                    border-radius: 18px;
+                    background: Confirm.danger ? Theme.danger-soft : Theme.accent-soft;
+
+                    Text {
+                        text: Confirm.danger ? Icons.warning : Icons.info;
+                        font-family: Icons.font;
+                        font-size: 16px;
+                        color: Confirm.danger ? Theme.danger : Theme.accent;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Text {
+                    text: Confirm.title;
+                    font-size: 17px;
+                    font-weight: 600;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                }
             }
 
             Text {
@@ -51,14 +78,15 @@ export component ConfirmDialog inherits Rectangle {
                 alignment: end;
                 spacing: 8px;
 
-                Button {
+                VButton {
                     text: @tr("Cancelar");
                     clicked => { Confirm.cancelled(); }
                 }
 
-                Button {
+                VButton {
                     text: Confirm.confirm-label;
                     primary: !Confirm.danger;
+                    danger: Confirm.danger;
                     clicked => { Confirm.accepted(); }
                 }
             }

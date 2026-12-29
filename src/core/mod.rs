@@ -8,6 +8,7 @@ pub mod format;
 pub mod gauge;
 pub mod hardware;
 pub mod history;
+pub mod icons;
 pub mod integration;
 pub mod logging;
 pub mod performance;

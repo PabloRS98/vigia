@@ -1,7 +1,10 @@
-import { Button, ListView } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
 import { Badge } from "../components/badge.slint";
+import { VButton } from "../components/button.slint";
 import { ToggleSwitch } from "../components/toggle-switch.slint";
+import { EmptyState } from "../components/empty-state.slint";
 
 export struct TweakRow {
     id: string,
@@ -56,19 +59,19 @@ export component PrivacyPage inherits VerticalLayout {
 
         HorizontalLayout {
             spacing: 8px;
-            Button {
+            VButton {
                 text: @tr("Exportar perfil");
                 clicked => { PrivacyState.export-profile(); }
             }
-            Button {
+            VButton {
                 text: @tr("Importar perfil");
                 clicked => { PrivacyState.import-profile(); }
             }
-            Button {
+            VButton {
                 text: @tr("Anti-Drift (WinUpdate)");
                 clicked => { PrivacyState.toggle-antidrift(); }
             }
-            Button {
+            VButton {
                 text: @tr("Aplicar recomendados");
                 primary: true;
                 clicked => { PrivacyState.apply-recommended(); }
@@ -76,7 +79,13 @@ export component PrivacyPage inherits VerticalLayout {
         }
     }
 
-    Rectangle {
+    if PrivacyState.rows.length == 0 : EmptyState {
+        icon: Icons.privacy;
+        title: @tr("Sin ajustes que mostrar");
+        description: @tr("No hay ajustes de privacidad que coincidan con el filtro o el modo actual.");
+    }
+
+    if PrivacyState.rows.length > 0 : Rectangle {
         vertical-stretch: 1;
         background: Theme.surface;
         border-radius: Theme.radius;
