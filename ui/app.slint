@@ -64,6 +64,7 @@ export component AppWindow inherits Window {
         Sidebar {
             current-page: Nav.current-page;
             navigate(page) => { Nav.navigate(page); }
+            support-clicked => { SettingsState.open-support(); }
         }
 
         VerticalLayout {

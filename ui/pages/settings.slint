@@ -32,6 +32,7 @@ export global SettingsState {
     callback check-updates();
     callback install-update();
     callback open-releases();
+    callback open-support();
 }
 
 component SettingRow inherits HorizontalLayout {
@@ -234,6 +235,39 @@ export component SettingsPage inherits ScrollView {
                 font-size: 12px;
                 color: Theme.text-subtle;
                 wrap: word-wrap;
+            }
+        }
+
+        Card {
+            pad: 18px;
+            HorizontalLayout {
+                spacing: 14px;
+                alignment: space-between;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: @tr("Apoyar el desarrollo");
+                        font-size: 14px;
+                        font-weight: 600;
+                        color: Theme.text;
+                    }
+                    Text {
+                        text: @tr("Vigía es gratuito y de código abierto, sin anuncios ni telemetría. Si te resulta útil, puedes apoyar el proyecto.");
+                        font-size: 12px;
+                        color: Theme.text-muted;
+                        wrap: word-wrap;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    VButton {
+                        text: "☕ Buy Me a Coffee ↗";
+                        primary: true;
+                        clicked => { SettingsState.open-support(); }
+                    }
+                }
             }
         }
     }

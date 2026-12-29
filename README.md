@@ -85,3 +85,9 @@ cargo build --release
 ## License
 
 [MIT](LICENSE)
+
+## Support
+
+Vigía is free and open source. If it saves you time or helps keep your Windows PC clean and fast, you can support its development:
+
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-pablors-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/pablors)

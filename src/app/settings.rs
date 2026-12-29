@@ -162,6 +162,12 @@ pub fn wire(ui: &AppWindow, settings: &Settings, sampler: Rc<SharedSampler>) {
             .spawn();
     });
 
+    st.on_open_support(|| {
+        let _ = std::process::Command::new("explorer.exe")
+            .arg("https://buymeacoffee.com/pablors")
+            .spawn();
+    });
+
     let weak = ui.as_weak();
     st.on_check_updates(move || {
         if let Some(ui) = weak.upgrade() {

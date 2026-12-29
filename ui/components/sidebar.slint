@@ -64,6 +64,7 @@ component SectionLabel inherits Text {
 export component Sidebar inherits Rectangle {
     in property <string> current-page;
     callback navigate(string);
+    callback support-clicked();
 
     width: Theme.sidebar-width;
     background: Theme.sidebar-bg;
@@ -194,6 +195,45 @@ export component Sidebar inherits Rectangle {
             icon: Icons.settings;
             active: current-page == "settings";
             clicked => { root.navigate("settings"); }
+        }
+
+        Rectangle { height: 6px; }
+
+        // Compact, discreet support button pinned to sidebar footer
+        Rectangle {
+            height: 34px;
+            border-radius: Theme.radius-sm;
+            background: support-touch.has-hover ? Theme.accent-soft : Theme.surface-alt;
+            border-width: 1px;
+            border-color: support-touch.has-hover ? Theme.accent : Theme.border;
+
+            animate background { duration: 120ms; }
+            animate border-color { duration: 120ms; }
+
+            support-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.support-clicked(); }
+            }
+
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 8px;
+                alignment: center;
+
+                Text {
+                    text: "☕";
+                    font-size: 13px;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: @tr("Apoyar Vigía");
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: support-touch.has-hover ? Theme.accent : Theme.text;
+                    vertical-alignment: center;
+                }
+            }
         }
     }
 }
