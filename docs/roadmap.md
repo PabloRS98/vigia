@@ -103,12 +103,13 @@ Roadmap consolidado a partir de la **auditoría técnica de Neon** y la **invest
 ## Fase 3 — Quick Wins pendientes
 
 - [ ] **Bandeja del sistema (`SystemTrayIcon`)** con patrón *Drop Window on Tray* (soltar ventana al minimizar para bajar RAM).
-- [ ] **Cachés de apps de terceros**: Discord, Steam (`htmlcache`/shader), Spotify, VS Code, Slack/Teams, npm/pip/Cargo y subcarpetas modernas de Chromium (`Service Worker\CacheStorage`, `GrShaderCache`, `DawnWebGPUCache`).
-- [ ] **Lista de exclusiones (whitelist)** en Limpieza + caché DNS y logs antiguos (`CBS`, `DISM`, *Event Logs*).
-- [ ] **Más ajustes de privacidad**: OneDrive, telemetría de Edge/Office, *Clipboard Cloud Sync*, *Wi-Fi Sense*, P2P de *Delivery Optimization*, anuncios de *Spotlight/Lockscreen* y permisos de cámara/micrófono/notificaciones.
-- [ ] **Filtros de estado en Privacidad/Optimización** (*Solo aplicados / No aplicados / Parciales*).
-- [ ] **Control completo de Procesos**: finalizar árbol, suspender/reanudar, cambiar prioridad/afinidad y **File Locks** (arrastrar archivo para ver qué proceso lo bloquea).
-- [ ] **Mejoras en Aplicaciones**: mostrar ruta de instalación, tipo de instalador (MSI/Inno/NSIS/Store), detectar **entradas huérfanas** y abrir clave de registro / carpeta.
+- [x] **Cachés de apps de terceros**: Discord, Steam (`htmlcache`), Spotify, VS Code, Slack/Teams, npm/pip/Cargo y subcarpetas modernas de Chromium (`Service Worker\CacheStorage`, `GrShaderCache`, `DawnWebGPUCache`).
+- [x] **Lista de exclusiones (whitelist)** en Limpieza (`cleaner_exclusions` en `settings.json`) + caché DNS y logs antiguos (`CBS`, `DISM`).
+- [x] **Más ajustes de privacidad**: OneDrive, telemetría de Edge/Office, *Clipboard Cloud Sync*, *Wi-Fi Sense*, P2P de *Delivery Optimization*, anuncios de *Spotlight/Lockscreen* y permisos globales de cámara/micrófono (Modo Avanzado).
+- [x] **Filtros de estado en Privacidad/Optimización** (*Todos / Aplicados / No aplicados / Parciales*).
+- [x] **Finalizar árbol** en barra de acciones de *Procesos* (junto a *Finalizar tarea*).
+- [ ] **Control avanzado de Procesos**: suspender/reanudar, cambiar prioridad/afinidad y **File Locks**.
+- [x] **Mejoras en Aplicaciones**: ruta de instalación, tipo de instalador (`MSI`/`Inno`/`NSIS`/`Win32`/`Store`), detección de **entradas huérfanas** y botones *Abrir carpeta* / *Abrir registro*.
 
 ## Fase 4 — Esfuerzo Medio
 

@@ -59,6 +59,39 @@ pub fn wire(ui: &AppWindow) {
     });
 
     let weak = ui.as_weak();
+    ui.global::<AppsState>().on_select_app(move |id, name, loc, reg| {
+        if let Some(ui) = weak.upgrade() {
+            let st = ui.global::<AppsState>();
+            st.set_selected_id(id);
+            st.set_selected_name(name);
+            st.set_selected_location(loc);
+            st.set_selected_reg_key(reg);
+        }
+    });
+
+    let weak = ui.as_weak();
+    ui.global::<AppsState>().on_open_folder(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let loc = ui.global::<AppsState>().get_selected_location().to_string();
+        if !loc.is_empty() {
+            let _ = std::process::Command::new("explorer.exe").arg(loc).spawn();
+        }
+    });
+
+    let weak = ui.as_weak();
+    ui.global::<AppsState>().on_open_reg_key(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let reg = ui.global::<AppsState>().get_selected_reg_key().to_string();
+        if !reg.is_empty() {
+            let hkcu = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER);
+            if let Ok((k, _)) = hkcu.create_subkey("Software\\Microsoft\\Windows\\CurrentVersion\\Applets\\Regedit") {
+                let _ = k.set_value("LastKey", &reg);
+            }
+            let _ = std::process::Command::new("regedit.exe").arg("/m").spawn();
+        }
+    });
+
+    let weak = ui.as_weak();
     ui.global::<AppsState>().on_toggle_row(move |id, checked| {
         CHECKED.with(|c| {
             let mut set = c.borrow_mut();
@@ -229,6 +262,13 @@ pub fn push_rows(ui: &AppWindow) {
                     if is_chk {
                         sel += 1;
                     }
+                    let (badge_text, badge_kind) = if a.is_orphan {
+                        ("Huérfana", "orphan")
+                    } else if a.scope == "Sistema" {
+                        ("Admin", "admin")
+                    } else {
+                        (a.installer_type.as_str(), "none")
+                    };
                     list.push(AppRow {
                         id: a.id.clone().into(),
                         name: a.display_name.clone().into(),
@@ -240,16 +280,12 @@ pub fn push_rows(ui: &AppWindow) {
                         } else {
                             "—".into()
                         },
-                        badge_text: if a.scope == "Sistema" {
-                            "Admin".into()
-                        } else {
-                            "".into()
-                        },
-                        badge_kind: if a.scope == "Sistema" {
-                            "admin".into()
-                        } else {
-                            "none".into()
-                        },
+                        installer_type: a.installer_type.clone().into(),
+                        install_location: a.install_location.clone().into(),
+                        reg_key_path: a.reg_key_path.clone().into(),
+                        is_orphan: a.is_orphan,
+                        badge_text: badge_text.into(),
+                        badge_kind: badge_kind.into(),
                         checked: is_chk,
                     });
                 }
@@ -279,6 +315,10 @@ pub fn push_rows(ui: &AppWindow) {
                         version: a.version.clone().into(),
                         last_used: "—".into(),
                         size_text: "Store".into(),
+                        installer_type: "Store".into(),
+                        install_location: "".into(),
+                        reg_key_path: "".into(),
+                        is_orphan: false,
                         badge_text: badge_text.into(),
                         badge_kind: badge_kind.into(),
                         checked: is_chk,

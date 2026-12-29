@@ -4,6 +4,7 @@ use crate::core::cleaner::glob::{CleanTarget, expand_pattern, is_older_than};
 use crate::core::cleaner::rules::{CleanKind, CleanRule, find_rule};
 use crate::core::cleaner::scan::{query_recycle_bin, running_process_names};
 use crate::core::services::{query_service_running, wait_for_service_stopped};
+use crate::core::settings::Settings;
 use crate::core::winutil::{run_hidden, run_powershell};
 use std::path::Path;
 use walkdir::WalkDir;
@@ -120,22 +121,52 @@ fn clean_rule(rule: &CleanRule) -> CleanSummary {
             }
             s
         }
+        CleanKind::DnsFlush => {
+            let mut s = CleanSummary::default();
+            match run_hidden("ipconfig", &["/flushdns"]) {
+                Ok(out) if out.status.success() => s.notes.push("Caché DNS vaciada".into()),
+                _ => s.notes.push("No se pudo vaciar la caché DNS".into()),
+            }
+            s
+        }
     }
+}
+
+fn load_exclusions() -> Vec<String> {
+    Settings::load()
+        .cleaner_exclusions
+        .into_iter()
+        .map(|s| s.to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+fn is_excluded(path: &Path, exclusions: &[String]) -> bool {
+    if exclusions.is_empty() {
+        return false;
+    }
+    let low = path.to_string_lossy().to_ascii_lowercase();
+    exclusions.iter().any(|ex| low.contains(ex))
 }
 
 fn clean_patterns(rule: &CleanRule) -> CleanSummary {
     let mut s = CleanSummary::default();
+    let exclusions = load_exclusions();
     for pat in rule.patterns {
         for target in expand_pattern(pat) {
             match target {
                 CleanTarget::File(f) => {
+                    if is_excluded(&f, &exclusions) {
+                        s.skipped += 1;
+                        continue;
+                    }
                     let sub = clean_single_file(&f, rule.min_age_hours);
                     s.bytes_freed += sub.bytes_freed;
                     s.files_removed += sub.files_removed;
                     s.skipped += sub.skipped;
                 }
                 CleanTarget::DirTree(root) => {
-                    let sub = clean_dir_tree(&root, rule.min_age_hours);
+                    let sub = clean_dir_tree_with_exclusions(&root, rule.min_age_hours, &exclusions);
                     s.bytes_freed += sub.bytes_freed;
                     s.files_removed += sub.files_removed;
                     s.skipped += sub.skipped;
@@ -164,13 +195,22 @@ fn clean_single_file(path: &Path, min_age_hours: u64) -> CleanSummary {
 }
 
 /// Removes files older than `min_age_hours` and then empty subdirectories, preserving `root`.
+#[cfg(test)]
 pub fn clean_dir_tree(root: &Path, min_age_hours: u64) -> CleanSummary {
+    clean_dir_tree_with_exclusions(root, min_age_hours, &[])
+}
+
+fn clean_dir_tree_with_exclusions(
+    root: &Path,
+    min_age_hours: u64,
+    exclusions: &[String],
+) -> CleanSummary {
     let mut s = CleanSummary::default();
     let mut dirs = Vec::new();
     for entry in WalkDir::new(root).follow_links(false).into_iter().flatten() {
         let p = entry.path();
         if entry.file_type().is_file() {
-            if !is_older_than(p, min_age_hours) {
+            if is_excluded(p, exclusions) || !is_older_than(p, min_age_hours) {
                 s.skipped += 1;
                 continue;
             }
@@ -182,7 +222,7 @@ pub fn clean_dir_tree(root: &Path, min_age_hours: u64) -> CleanSummary {
                 }
                 Err(_) => s.skipped += 1,
             }
-        } else if entry.file_type().is_dir() && p != root {
+        } else if entry.file_type().is_dir() && p != root && !is_excluded(p, exclusions) {
             dirs.push(p.to_path_buf());
         }
     }

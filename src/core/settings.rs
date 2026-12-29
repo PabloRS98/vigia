@@ -32,6 +32,7 @@ pub struct Settings {
     pub background_tracking: bool,
     pub advanced_mode: bool,
     pub custom_process_groups: Vec<CustomProcessGroup>,
+    pub cleaner_exclusions: Vec<String>,
 }
 
 impl Default for Settings {
@@ -47,6 +48,7 @@ impl Default for Settings {
             background_tracking: false,
             advanced_mode: false,
             custom_process_groups: Vec::new(),
+            cleaner_exclusions: Vec::new(),
         }
     }
 }

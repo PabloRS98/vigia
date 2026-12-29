@@ -451,5 +451,125 @@
     "ops": [
       { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "name": "HideFileExt", "kind": "dword", "value": 0, "default": 1 }
     ]
+  },
+  {
+    "id": "onedrive_disable",
+    "category": "privacy",
+    "group": "Nube y sincronización",
+    "title": "Desactivar sincronización de OneDrive",
+    "description": "Impide que OneDrive sincronice archivos automáticamente en segundo plano.",
+    "risk": "moderate",
+    "recommended": false,
+    "requires": "reboot",
+    "ops": [
+      { "type": "reg", "hive": "HKLM", "path": "SOFTWARE\\Policies\\Microsoft\\Windows\\OneDrive", "name": "DisableFileSyncNGSC", "kind": "dword", "value": 1, "default": null }
+    ]
+  },
+  {
+    "id": "edge_telemetry",
+    "category": "privacy",
+    "group": "Telemetría y diagnóstico",
+    "title": "Reducir telemetría de Microsoft Edge",
+    "description": "Desactiva el envío de métricas de uso y comentarios desde Edge.",
+    "risk": "safe",
+    "recommended": true,
+    "requires": "none",
+    "ops": [
+      { "type": "reg", "hive": "HKLM", "path": "SOFTWARE\\Policies\\Microsoft\\Edge", "name": "MetricsReportingEnabled", "kind": "dword", "value": 0, "default": null },
+      { "type": "reg", "hive": "HKLM", "path": "SOFTWARE\\Policies\\Microsoft\\Edge", "name": "UserFeedbackAllowed", "kind": "dword", "value": 0, "default": null }
+    ]
+  },
+  {
+    "id": "office_telemetry",
+    "category": "privacy",
+    "group": "Telemetría y diagnóstico",
+    "title": "Reducir telemetría de Microsoft Office",
+    "description": "Desactiva el envío de datos de experiencia de cliente en Office 365/2021.",
+    "risk": "safe",
+    "recommended": false,
+    "requires": "none",
+    "ops": [
+      { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Microsoft\\Office\\Common\\ClientTelemetry", "name": "DisableTelemetry", "kind": "dword", "value": 1, "default": null },
+      { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Microsoft\\Office\\16.0\\Common", "name": "QMEnable", "kind": "dword", "value": 0, "default": null }
+    ]
+  },
+  {
+    "id": "clipboard_cloud_sync",
+    "category": "privacy",
+    "group": "Nube y sincronización",
+    "title": "Desactivar portapapeles en la nube",
+    "description": "Evita que lo que copias se sincronice con otros dispositivos a través de tu cuenta Microsoft.",
+    "risk": "safe",
+    "recommended": true,
+    "requires": "none",
+    "ops": [
+      { "type": "reg", "hive": "HKLM", "path": "SOFTWARE\\Policies\\Microsoft\\Windows\\System", "name": "AllowCrossDeviceClipboard", "kind": "dword", "value": 0, "default": null }
+    ]
+  },
+  {
+    "id": "wifi_sense_off",
+    "category": "privacy",
+    "group": "Red y conectividad",
+    "title": "Desactivar Wi-Fi Sense",
+    "description": "Impide la conexión automática a redes Wi-Fi sugeridas o compartidas.",
+    "risk": "safe",
+    "recommended": true,
+    "requires": "none",
+    "ops": [
+      { "type": "reg", "hive": "HKLM", "path": "SOFTWARE\\Microsoft\\WcmSvc\\wifinetworkmanager\\config", "name": "AutoConnectAllowedOEM", "kind": "dword", "value": 0, "default": 1 }
+    ]
+  },
+  {
+    "id": "delivery_opt_p2p",
+    "category": "privacy",
+    "group": "Red y conectividad",
+    "title": "Desactivar P2P de Windows Update",
+    "description": "Evita que tu PC comparta actualizaciones con otros equipos en Internet (DODownloadMode=0).",
+    "risk": "safe",
+    "recommended": true,
+    "requires": "none",
+    "ops": [
+      { "type": "reg", "hive": "HKLM", "path": "SOFTWARE\\Policies\\Microsoft\\Windows\\DeliveryOptimization", "name": "DODownloadMode", "kind": "dword", "value": 0, "default": null }
+    ]
+  },
+  {
+    "id": "spotlight_lockscreen_ads",
+    "category": "privacy",
+    "group": "Publicidad y seguimiento",
+    "title": "Desactivar anuncios en pantalla de bloqueo",
+    "description": "Quita consejos, curiosidades y contenido patrocinado de Windows Spotlight.",
+    "risk": "safe",
+    "recommended": true,
+    "requires": "none",
+    "ops": [
+      { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "name": "RotatingLockScreenEnabled", "kind": "dword", "value": 0, "default": 1 },
+      { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "name": "SubscribedContent-338388Enabled", "kind": "dword", "value": 0, "default": 1 }
+    ]
+  },
+  {
+    "id": "camera_global_deny",
+    "category": "privacy",
+    "group": "Permisos",
+    "title": "Bloquear acceso global a la cámara",
+    "description": "Deniega el acceso a la cámara para aplicaciones de Windows (solo Modo Avanzado).",
+    "risk": "moderate",
+    "recommended": false,
+    "requires": "none",
+    "ops": [
+      { "type": "reg", "hive": "HKLM", "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\webcam", "name": "Value", "kind": "string", "value": "Deny", "default": "Allow" }
+    ]
+  },
+  {
+    "id": "mic_global_deny",
+    "category": "privacy",
+    "group": "Permisos",
+    "title": "Bloquear acceso global al micrófono",
+    "description": "Deniega el acceso al micrófono para aplicaciones de Windows (solo Modo Avanzado).",
+    "risk": "moderate",
+    "recommended": false,
+    "requires": "none",
+    "ops": [
+      { "type": "reg", "hive": "HKLM", "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone", "name": "Value", "kind": "string", "value": "Deny", "default": "Allow" }
+    ]
   }
 ]

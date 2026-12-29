@@ -9,8 +9,37 @@ export global OptimizeState {
     in-out property <[TweakRow]> rows: [];
     in-out property <int> applied-count: 0;
     in-out property <int> total-count: 0;
+    in-out property <string> status-filter: "all"; // all | applied | not_applied | partial
+    callback set-status-filter(string);
     callback toggle-tweak(string, bool);
     callback add-ultimate-power();
+}
+
+component OptFilterChip inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <bool> active;
+    callback clicked(string);
+
+    height: 26px;
+    min-width: label-txt.preferred-width + 20px;
+    border-radius: 13px;
+    background: active ? Theme.accent-soft : (touch.has-hover ? Theme.surface-hover : Theme.surface);
+    border-width: 1px;
+    border-color: active ? Theme.accent : Theme.border;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(root.value); }
+    }
+    label-txt := Text {
+        text: root.label;
+        font-size: 11px;
+        font-weight: active ? 600 : 400;
+        color: active ? Theme.accent : Theme.text-muted;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
 }
 
 export component OptimizePage inherits VerticalLayout {
@@ -33,6 +62,16 @@ export component OptimizePage inherits VerticalLayout {
             text: @tr("Añadir plan Máximo rendimiento");
             clicked => { OptimizeState.add-ultimate-power(); }
         }
+    }
+
+    HorizontalLayout {
+        height: 28px;
+        spacing: 6px;
+        alignment: start;
+        OptFilterChip { label: @tr("Todos"); value: "all"; active: OptimizeState.status-filter == "all"; clicked(v) => { OptimizeState.set-status-filter(v); } }
+        OptFilterChip { label: @tr("Aplicados"); value: "applied"; active: OptimizeState.status-filter == "applied"; clicked(v) => { OptimizeState.set-status-filter(v); } }
+        OptFilterChip { label: @tr("No aplicados"); value: "not_applied"; active: OptimizeState.status-filter == "not_applied"; clicked(v) => { OptimizeState.set-status-filter(v); } }
+        OptFilterChip { label: @tr("Parciales"); value: "partial"; active: OptimizeState.status-filter == "partial"; clicked(v) => { OptimizeState.set-status-filter(v); } }
     }
 
     Rectangle {

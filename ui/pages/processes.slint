@@ -418,6 +418,11 @@ export component ProcessesPage inherits VerticalLayout {
                     clicked => { ProcessesState.search-web(); }
                 }
                 VButton {
+                    text: @tr("Finalizar árbol");
+                    enabled: ProcessesState.selected-pid > 0;
+                    clicked => { ProcessesState.kill-selected(true); }
+                }
+                VButton {
                     text: @tr("Finalizar tarea");
                     danger: true;
                     enabled: ProcessesState.selected-pid > 0;

@@ -28,6 +28,14 @@ pub fn wire(ui: &AppWindow) {
     });
 
     let weak = ui.as_weak();
+    ui.global::<PrivacyState>().on_set_status_filter(move |f| {
+        if let Some(ui) = weak.upgrade() {
+            ui.global::<PrivacyState>().set_status_filter(f);
+            refresh_privacy(&ui);
+        }
+    });
+
+    let weak = ui.as_weak();
     ui.global::<PrivacyState>().on_apply_recommended(move || {
         if let Some(ui) = weak.upgrade() {
             apply_recommended_privacy(&ui);
@@ -100,6 +108,14 @@ pub fn wire(ui: &AppWindow) {
     ui.global::<OptimizeState>().on_toggle_tweak(move |id, enable| {
         if let Some(ui) = weak.upgrade() {
             apply_single(&ui, id.as_str(), enable);
+            refresh_optimize(&ui);
+        }
+    });
+
+    let weak = ui.as_weak();
+    ui.global::<OptimizeState>().on_set_status_filter(move |f| {
+        if let Some(ui) = weak.upgrade() {
+            ui.global::<OptimizeState>().set_status_filter(f);
             refresh_optimize(&ui);
         }
     });
@@ -302,9 +318,11 @@ pub fn refresh_privacy(ui: &AppWindow) {
         .get_search_query()
         .to_string()
         .to_lowercase();
+    let filter = ui.global::<PrivacyState>().get_status_filter().to_string();
     let catalog = load_catalog();
     let mut rows = Vec::new();
     let mut applied = 0;
+    let mut total = 0;
     for t in catalog.iter().filter(|t| {
         t.category == "privacy"
             && (advanced || t.risk == "safe")
@@ -313,8 +331,18 @@ pub fn refresh_privacy(ui: &AppWindow) {
                 || t.description.to_lowercase().contains(&query))
     }) {
         let st = evaluate_status(t);
+        total += 1;
         if st == TweakStatus::Applied {
             applied += 1;
+        }
+        let show = match filter.as_str() {
+            "applied" => st == TweakStatus::Applied,
+            "not_applied" => st == TweakStatus::NotApplied,
+            "partial" => st == TweakStatus::Partial,
+            _ => true,
+        };
+        if !show {
+            continue;
         }
         rows.push(TweakRow {
             id: t.id.clone().into(),
@@ -331,22 +359,34 @@ pub fn refresh_privacy(ui: &AppWindow) {
     }
     let st = ui.global::<PrivacyState>();
     st.set_applied_count(applied);
-    st.set_total_count(rows.len() as i32);
+    st.set_total_count(total);
     st.set_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
 }
 
 pub fn refresh_optimize(ui: &AppWindow) {
     let advanced = Settings::load().advanced_mode;
+    let filter = ui.global::<OptimizeState>().get_status_filter().to_string();
     let catalog = load_catalog();
     let mut rows = Vec::new();
     let mut applied = 0;
+    let mut total = 0;
     for t in catalog.iter().filter(|t| {
         (t.category == "performance" || t.category == "interface")
             && (advanced || t.risk == "safe")
     }) {
         let st = evaluate_status(t);
+        total += 1;
         if st == TweakStatus::Applied {
             applied += 1;
+        }
+        let show = match filter.as_str() {
+            "applied" => st == TweakStatus::Applied,
+            "not_applied" => st == TweakStatus::NotApplied,
+            "partial" => st == TweakStatus::Partial,
+            _ => true,
+        };
+        if !show {
+            continue;
         }
         rows.push(TweakRow {
             id: t.id.clone().into(),
@@ -363,7 +403,7 @@ pub fn refresh_optimize(ui: &AppWindow) {
     }
     let st = ui.global::<OptimizeState>();
     st.set_applied_count(applied);
-    st.set_total_count(rows.len() as i32);
+    st.set_total_count(total);
     st.set_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
 }
 

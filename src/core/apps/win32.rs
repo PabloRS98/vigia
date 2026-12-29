@@ -22,6 +22,9 @@ pub struct Win32App {
     pub uninstall_string: String,
     pub quiet_uninstall_string: String,
     pub is_inno: bool,
+    pub installer_type: String, // "MSI" | "Inno" | "NSIS" | "Win32"
+    pub is_orphan: bool,
+    pub reg_key_path: String,
     pub scope: String, // "Sistema" | "Usuario"
 }
 
@@ -105,6 +108,24 @@ fn read_uninstall_key(
 
         let days_since_use = estimate_days_since_use(&install_location, &install_date);
         let last_used_label = format_age(days_since_use);
+        let uninst_low = uninstall_string.to_ascii_lowercase();
+        let installer_type = if uninst_low.contains("msiexec") {
+            "MSI"
+        } else if is_inno || uninst_low.contains("unins000.exe") || uninst_low.contains("unins001.exe") {
+            "Inno"
+        } else if uninst_low.contains("uninst.exe") || uninst_low.contains("uninstall.exe") {
+            "NSIS"
+        } else {
+            "Win32"
+        }
+        .to_string();
+        let trimmed_loc = install_location.trim().trim_matches('"');
+        let is_orphan = !trimmed_loc.is_empty() && !Path::new(trimmed_loc).exists();
+        let hive_name = match hive_tag {
+            "HKCU" => "HKEY_CURRENT_USER",
+            _ => "HKEY_LOCAL_MACHINE",
+        };
+        let reg_key_path = format!("{hive_name}\\{subkey}\\{name}");
 
         out.push(Win32App {
             id: format!("{hive_tag}\\{name}"),
@@ -120,6 +141,9 @@ fn read_uninstall_key(
             uninstall_string,
             quiet_uninstall_string,
             is_inno,
+            installer_type,
+            is_orphan,
+            reg_key_path,
             scope: scope.to_string(),
         });
     }

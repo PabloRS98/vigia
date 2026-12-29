@@ -23,11 +23,40 @@ export global PrivacyState {
     in-out property <[TweakRow]> rows: [];
     in-out property <int> applied-count: 0;
     in-out property <int> total-count: 0;
+    in-out property <string> status-filter: "all"; // all | applied | not_applied | partial
+    callback set-status-filter(string);
     callback apply-recommended();
     callback toggle-tweak(string, bool);
     callback export-profile();
     callback import-profile();
     callback toggle-antidrift();
+}
+
+component FilterChip inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <bool> active;
+    callback clicked(string);
+
+    height: 26px;
+    min-width: label-txt.preferred-width + 20px;
+    border-radius: 13px;
+    background: active ? Theme.accent-soft : (touch.has-hover ? Theme.surface-hover : Theme.surface);
+    border-width: 1px;
+    border-color: active ? Theme.accent : Theme.border;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(root.value); }
+    }
+    label-txt := Text {
+        text: root.label;
+        font-size: 11px;
+        font-weight: active ? 600 : 400;
+        color: active ? Theme.accent : Theme.text-muted;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
 }
 
 export component PrivacyPage inherits VerticalLayout {
@@ -46,14 +75,6 @@ export component PrivacyPage inherits VerticalLayout {
                 font-weight: 600;
                 color: Theme.text;
                 vertical-alignment: center;
-            }
-            VerticalLayout {
-                alignment: center;
-                Badge {
-                    text: @tr("Se crea punto de restauración antes de cambios");
-                    bg: Theme.accent-soft;
-                    fg: Theme.accent;
-                }
             }
         }
 
@@ -75,6 +96,27 @@ export component PrivacyPage inherits VerticalLayout {
                 text: @tr("Aplicar recomendados");
                 primary: true;
                 clicked => { PrivacyState.apply-recommended(); }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        height: 28px;
+        spacing: 6px;
+        alignment: space-between;
+        HorizontalLayout {
+            spacing: 6px;
+            FilterChip { label: @tr("Todos"); value: "all"; active: PrivacyState.status-filter == "all"; clicked(v) => { PrivacyState.set-status-filter(v); } }
+            FilterChip { label: @tr("Aplicados"); value: "applied"; active: PrivacyState.status-filter == "applied"; clicked(v) => { PrivacyState.set-status-filter(v); } }
+            FilterChip { label: @tr("No aplicados"); value: "not_applied"; active: PrivacyState.status-filter == "not_applied"; clicked(v) => { PrivacyState.set-status-filter(v); } }
+            FilterChip { label: @tr("Parciales"); value: "partial"; active: PrivacyState.status-filter == "partial"; clicked(v) => { PrivacyState.set-status-filter(v); } }
+        }
+        VerticalLayout {
+            alignment: center;
+            Badge {
+                text: @tr("Punto de restauración automático");
+                bg: Theme.accent-soft;
+                fg: Theme.accent;
             }
         }
     }
