@@ -120,7 +120,12 @@ fn read_uninstall_key(
         }
         .to_string();
         let trimmed_loc = install_location.trim().trim_matches('"');
-        let is_orphan = !trimmed_loc.is_empty() && !Path::new(trimmed_loc).exists();
+        let uninst_exe_exists = extract_uninstall_exe(&uninstall_string)
+            .map(|p| Path::new(&p).exists())
+            .unwrap_or(false);
+        let is_orphan = !trimmed_loc.is_empty()
+            && !Path::new(trimmed_loc).exists()
+            && !uninst_exe_exists;
         let hive_name = match hive_tag {
             "HKCU" => "HKEY_CURRENT_USER",
             _ => "HKEY_LOCAL_MACHINE",
@@ -147,6 +152,23 @@ fn read_uninstall_key(
             scope: scope.to_string(),
         });
     }
+}
+
+/// Extracts the executable path from a Windows UninstallString (handles quoted and unquoted paths).
+fn extract_uninstall_exe(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Some(rest) = trimmed.strip_prefix('"') {
+        let end = rest.find('"')?;
+        return Some(rest[..end].to_string());
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if let Some(pos) = lower.find(".exe") {
+        return Some(trimmed[..pos + 4].to_string());
+    }
+    None
 }
 
 fn estimate_days_since_use(install_location: &str, install_date: &str) -> Option<i64> {

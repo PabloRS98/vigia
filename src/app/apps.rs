@@ -4,7 +4,7 @@ use crate::core::admin_task::{AdminAction, AdminRequest};
 use crate::core::apps::bloat::{BloatKind, SafetyLevel, classify_win32_safety};
 use crate::core::apps::leftovers::{quarantine_paths, scan_leftovers};
 use crate::core::apps::store::{StoreApp, list_store_apps, remove_appx_current_user};
-use crate::core::apps::uninstall::build_uninstall_command;
+use crate::core::apps::uninstall::{build_uninstall_command, is_launcher_uninstall};
 use crate::core::apps::win32::{Win32App, list_win32_apps};
 use crate::core::apps::winget::{WingetPkg, list_winget_packages, uninstall_winget, upgrade_winget};
 use crate::core::elevation;
@@ -316,6 +316,7 @@ pub fn wire(ui: &AppWindow) {
                         risky.push(format!("{} (Precaución)", a.display_name));
                     }
                     q.push((
+                        a.id.clone(),
                         a.display_name.clone(),
                         build_uninstall_command(
                             &a.uninstall_string,
@@ -328,6 +329,10 @@ pub fn wire(ui: &AppWindow) {
                 (q, risky, crit)
             });
             let total = queue.len();
+            let launcher_count = queue
+                .iter()
+                .filter(|(_, _, cmd)| is_launcher_uninstall(cmd))
+                .count();
             let title = if has_critical {
                 "⚠ Riesgo al desinstalar componentes críticos"
             } else if !risky_names.is_empty() {
@@ -335,7 +340,7 @@ pub fn wire(ui: &AppWindow) {
             } else {
                 "Confirmar desinstalación"
             };
-            let body = if !risky_names.is_empty() {
+            let mut body = if !risky_names.is_empty() {
                 format!(
                     "Se desinstalarán {total} programas.\n\nAtención: incluyen elementos que pueden afectar a Windows u otras apps:\n• {}",
                     risky_names.join("\n• ")
@@ -343,6 +348,11 @@ pub fn wire(ui: &AppWindow) {
             } else {
                 format!("¿Desinstalar los {total} programas seleccionados? Parecen seguros de eliminar.")
             };
+            if launcher_count > 1 {
+                body.push_str(
+                    "\n\nNota: Has seleccionado varios juegos de lanzador (Steam/Epic/etc.). Para evitar que el cliente se bloquee, solo se abrirá uno a la vez y el resto seguirá marcado.",
+                );
+            }
             crate::app::ask_confirm(
                 &ui,
                 title,
@@ -355,7 +365,37 @@ pub fn wire(ui: &AppWindow) {
                     let weak_bg = ui.as_weak();
                     std::thread::spawn(move || {
                         let mut ok = 0usize;
-                        for (i, (name, cmd)) in queue.into_iter().enumerate() {
+                        let mut launcher_launched = false;
+                        let mut deferred_ids: Vec<String> = Vec::new();
+                        let mut cleared_ids: Vec<String> = Vec::new();
+
+                        for (i, (id, name, cmd)) in queue.into_iter().enumerate() {
+                            if is_launcher_uninstall(&cmd) {
+                                if launcher_launched {
+                                    // Keep deferred launcher apps checked so the user can trigger them one at a time.
+                                    deferred_ids.push(id);
+                                    continue;
+                                }
+                                launcher_launched = true;
+                                cleared_ids.push(id);
+                                let msg = format!("Abriendo lanzador ({} / {total}): {name}…", i + 1);
+                                let w = weak_bg.clone();
+                                let _ = slint::invoke_from_event_loop(move || {
+                                    if let Some(ui) = w.upgrade() {
+                                        ui.global::<AppsState>().set_status_text(msg.into());
+                                    }
+                                });
+                                let parts = crate::core::admin_task::split_command_line(&cmd);
+                                if let Some(exe) = parts.first() {
+                                    let args: Vec<&str> =
+                                        parts[1..].iter().map(|s| s.as_str()).collect();
+                                    let _ = std::process::Command::new(exe).args(&args).spawn();
+                                    ok += 1;
+                                }
+                                continue;
+                            }
+
+                            cleared_ids.push(id);
                             let msg = format!("Desinstalando {} / {total}: {name}…", i + 1);
                             let w = weak_bg.clone();
                             let _ = slint::invoke_from_event_loop(move || {
@@ -371,16 +411,33 @@ pub fn wire(ui: &AppWindow) {
                             {
                                 ok += 1;
                             }
+                            if i + 1 < total {
+                                // Brief pause so msiexec/installers release their global mutex.
+                                std::thread::sleep(std::time::Duration::from_millis(1500));
+                            }
                         }
+
+                        let deferred_count = deferred_ids.len();
                         let _ = slint::invoke_from_event_loop(move || {
-                            CHECKED.with(|c| c.borrow_mut().clear());
+                            CHECKED.with(|c| {
+                                let mut set = c.borrow_mut();
+                                for id in &cleared_ids {
+                                    set.remove(id);
+                                }
+                                for id in deferred_ids {
+                                    set.insert(id);
+                                }
+                            });
                             if let Some(ui) = weak_bg.upgrade() {
                                 ui.global::<AppsState>().set_status_text("".into());
-                                crate::app::show_toast(
-                                    &ui,
-                                    "info",
-                                    &format!("Cola finalizada: {ok} / {total} desinstalados"),
-                                );
+                                let summary = if deferred_count > 0 {
+                                    format!(
+                                        "Iniciadas {ok}/{total} · {deferred_count} juego(s) de lanzador pospuestos para evitar bloqueos"
+                                    )
+                                } else {
+                                    format!("Cola finalizada: {ok} / {total} desinstalados")
+                                };
+                                crate::app::show_toast(&ui, "info", &summary);
                                 refresh(&ui);
                             }
                         });

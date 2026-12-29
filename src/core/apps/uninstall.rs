@@ -21,6 +21,23 @@ pub fn quote_exe_if_needed(raw: &str) -> String {
     format!("\"{trimmed}\"")
 }
 
+/// Returns true if the uninstall command delegates to an external game launcher
+/// (Steam, Epic, Battle.net, Riot, Ubisoft, EA, GOG) that can freeze if flooded concurrently.
+pub fn is_launcher_uninstall(cmd: &str) -> bool {
+    let l = cmd.to_ascii_lowercase();
+    l.contains("steam://")
+        || l.contains("steam.exe")
+        || l.contains("epicgameslauncher")
+        || l.contains("battle.net")
+        || l.contains("battlenet")
+        || l.contains("riotclientservices")
+        || l.contains("uplay://")
+        || l.contains("upc.exe")
+        || l.contains("ea://")
+        || l.contains("origin://")
+        || l.contains("gog galaxy")
+}
+
 /// Builds the best uninstall command string for a Win32 app.
 pub fn build_uninstall_command(
     uninstall_string: &str,
@@ -84,5 +101,13 @@ mod tests {
             build_uninstall_command("foo.exe", "foo.exe --quiet", false, true),
             "foo.exe --quiet"
         );
+    }
+
+    #[test]
+    fn detects_launcher_uninstallers() {
+        assert!(is_launcher_uninstall("\"C:\\Program Files (x86)\\Steam\\steam.exe\" steam://uninstall/1234"));
+        assert!(is_launcher_uninstall("C:\\Epic\\EpicGamesLauncher.exe"));
+        assert!(!is_launcher_uninstall("msiexec.exe /x {1234-ABCD} /qn /norestart"));
+        assert!(!is_launcher_uninstall("\"C:\\App\\unins000.exe\" /VERYSILENT"));
     }
 }

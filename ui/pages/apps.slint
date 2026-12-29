@@ -196,34 +196,35 @@ export component AppsPage inherits VerticalLayout {
                 HorizontalLayout {
                     padding-left: 14px;
                     padding-right: 14px;
-                    spacing: 8px;
-                    Rectangle { width: 26px; }
+                    spacing: 10px;
+                    Rectangle { width: 24px; }
                     AppSortHeader {
                         horizontal-stretch: 2;
-                        min-width: 220px;
+                        min-width: 180px;
                         label: @tr("Nombre");
                         sort-key: "name";
                         active: AppsState.sort-col == "name";
                         desc: AppsState.sort-desc;
                     }
+                    Text { width: 88px; text: @tr("Seguridad"); font-size: 12px; font-weight: 600; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                    Text { width: 78px; text: @tr("Tipo"); font-size: 12px; font-weight: 600; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
                     AppSortHeader {
-                        horizontal-stretch: 1;
-                        min-width: 160px;
+                        width: 165px;
                         label: @tr("Editor");
                         sort-key: "publisher";
                         active: AppsState.sort-col == "publisher";
                         desc: AppsState.sort-desc;
                     }
-                    Text { width: 100px; text: @tr("Versión"); font-size: 12px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
+                    Text { width: 84px; text: @tr("Versión"); font-size: 12px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
                     AppSortHeader {
-                        width: 120px;
-                        label: @tr("Sin uso desde");
+                        width: 102px;
+                        label: @tr("Último uso");
                         sort-key: "used";
                         active: AppsState.sort-col == "used";
                         desc: AppsState.sort-desc;
                     }
                     AppSortHeader {
-                        width: 90px;
+                        width: 82px;
                         label: @tr("Tamaño");
                         sort-key: "size";
                         active: AppsState.sort-col == "size";
@@ -242,7 +243,7 @@ export component AppsPage inherits VerticalLayout {
             if AppsState.rows.length > 0 : ListView {
                 vertical-stretch: 1;
                 for app in AppsState.rows : Rectangle {
-                    height: 46px;
+                    height: 44px;
                     background: app.id == AppsState.selected-id
                         ? Theme.accent-soft
                         : (row-touch.has-hover ? Theme.surface-alt : transparent);
@@ -260,10 +261,10 @@ export component AppsPage inherits VerticalLayout {
                     HorizontalLayout {
                         padding-left: 14px;
                         padding-right: 14px;
-                        spacing: 8px;
+                        spacing: 10px;
 
                         VerticalLayout {
-                            width: 26px;
+                            width: 24px;
                             alignment: center;
                             VCheckBox {
                                 checked: app.checked;
@@ -271,22 +272,23 @@ export component AppsPage inherits VerticalLayout {
                             }
                         }
 
-                        HorizontalLayout {
+                        Text {
                             horizontal-stretch: 2;
-                            min-width: 220px;
-                            spacing: 6px;
-                            Text {
-                                text: app.name;
-                                font-size: 13px;
-                                font-weight: 500;
-                                color: Theme.text;
-                                vertical-alignment: center;
-                                overflow: elide;
-                                horizontal-stretch: 1;
-                            }
-                            if app.safety-label != "" : VerticalLayout {
+                            min-width: 180px;
+                            text: app.name;
+                            font-size: 13px;
+                            font-weight: 500;
+                            color: Theme.text;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+
+                        VerticalLayout {
+                            width: 88px;
+                            alignment: center;
+                            HorizontalLayout {
                                 alignment: center;
-                                Badge {
+                                if app.safety-label != "" : Badge {
                                     text: app.safety-label;
                                     bg: app.safety-kind == "critical" ? Theme.danger-soft
                                       : app.safety-kind == "caution" ? Theme.warning-soft
@@ -296,9 +298,14 @@ export component AppsPage inherits VerticalLayout {
                                       : Theme.success;
                                 }
                             }
-                            if app.badge-text != "" : VerticalLayout {
+                        }
+
+                        VerticalLayout {
+                            width: 78px;
+                            alignment: center;
+                            HorizontalLayout {
                                 alignment: center;
-                                Badge {
+                                if app.badge-text != "" : Badge {
                                     text: app.badge-text;
                                     bg: app.badge-kind == "bloat" || app.badge-kind == "orphan" ? Theme.danger-soft
                                       : app.badge-kind == "optional" ? Theme.warning-soft
@@ -311,8 +318,7 @@ export component AppsPage inherits VerticalLayout {
                         }
 
                         Text {
-                            horizontal-stretch: 1;
-                            min-width: 160px;
+                            width: 165px;
                             text: app.publisher;
                             font-size: 12px;
                             color: Theme.text-muted;
@@ -320,7 +326,7 @@ export component AppsPage inherits VerticalLayout {
                             overflow: elide;
                         }
                         Text {
-                            width: 100px;
+                            width: 84px;
                             text: app.version;
                             font-size: 12px;
                             color: Theme.text-subtle;
@@ -328,7 +334,7 @@ export component AppsPage inherits VerticalLayout {
                             overflow: elide;
                         }
                         Text {
-                            width: 120px;
+                            width: 102px;
                             text: app.last-used;
                             font-size: 11px;
                             color: Theme.text-muted;
@@ -336,7 +342,7 @@ export component AppsPage inherits VerticalLayout {
                             overflow: elide;
                         }
                         Text {
-                            width: 90px;
+                            width: 82px;
                             text: app.size-text;
                             font-size: 12px;
                             color: Theme.text;
