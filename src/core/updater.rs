@@ -11,6 +11,11 @@ use winreg::RegKey;
 use winreg::enums::{HKEY_CURRENT_USER, KEY_WRITE};
 
 const REPO_API_LATEST: &str = "https://api.github.com/repos/PabloRS98/vigia/releases/latest";
+const OLD_EXE_NAME: &str = "vigia.old.exe";
+const NEW_EXE_NAME: &str = "vigia.new.exe";
+const FAILED_EXE_NAME: &str = "vigia.failed.exe";
+const UPDATE_PENDING_NAME: &str = "vigia.update.pending";
+const UPDATE_OK_NAME: &str = "vigia.update.ok";
 
 #[allow(dead_code)]
 #[derive(Debug, Clone)]
@@ -91,7 +96,7 @@ fn compare_prerelease(a: &str, b: &str) -> std::cmp::Ordering {
 /// Parses a `SHA256SUMS.txt` body and returns the expected lowercase hex digest for `asset_name`.
 pub fn parse_sha256sums_line(body: &str, asset_name: &str) -> Option<String> {
     let target = asset_name.to_ascii_lowercase();
-    for line in body.lines() {
+    for line in body.trim_start_matches('\u{feff}').lines() {
         let mut parts = line.split_whitespace();
         let Some(hash) = parts.next() else {
             continue;
@@ -135,14 +140,86 @@ fn update_display_version(version: &str) {
     }
 }
 
-/// Removes leftover `vigia.old.exe` created by a previous in-place update.
-pub fn cleanup_old_exe() {
+/// Returns true if a previous executable backup (`vigia.old.exe`) exists next to the running binary.
+pub fn has_previous_version() -> bool {
+    std::env::current_exe()
+        .ok()
+        .map(|cur| cur.with_file_name(OLD_EXE_NAME).exists())
+        .unwrap_or(false)
+}
+
+/// Returns true if an update is currently awaiting startup confirmation.
+pub fn has_pending_update() -> bool {
+    std::env::current_exe()
+        .ok()
+        .map(|cur| cur.with_file_name(UPDATE_PENDING_NAME).exists())
+        .unwrap_or(false)
+}
+
+/// Called by the newly updated binary only after its window has opened and stayed healthy.
+pub fn mark_update_confirmed() {
     if let Ok(cur) = std::env::current_exe() {
-        let old = cur.with_file_name("vigia.old.exe");
+        let _ = std::fs::write(cur.with_file_name(UPDATE_OK_NAME), b"ok");
+        let _ = std::fs::remove_file(cur.with_file_name(UPDATE_PENDING_NAME));
+    }
+}
+
+/// Cleans up `vigia.old.exe` in `dir` ONLY when no update is pending confirmation
+/// and the `vigia.update.ok` marker confirms the new version opened cleanly.
+pub fn cleanup_old_exe_in_dir(dir: &Path) {
+    let pending = dir.join(UPDATE_PENDING_NAME);
+    let ok = dir.join(UPDATE_OK_NAME);
+    if pending.exists() {
+        return;
+    }
+    if ok.exists() {
+        let _ = std::fs::remove_file(&ok);
+        let old = dir.join(OLD_EXE_NAME);
         if old.exists() {
             let _ = std::fs::remove_file(old);
         }
     }
+}
+
+/// Removes leftover `vigia.old.exe` only after a previous update confirmed healthy startup.
+pub fn cleanup_old_exe() {
+    if let Ok(cur) = std::env::current_exe()
+        && let Some(dir) = cur.parent()
+    {
+        cleanup_old_exe_in_dir(dir);
+    }
+}
+
+/// Checks whether the directory containing the executable is writable in the current privilege context.
+pub fn can_write_install_dir(dir: &Path) -> bool {
+    let probe = dir.join(format!(".vigia_write_test_{}", std::process::id()));
+    let ok = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe)
+        .is_ok();
+    if ok {
+        let _ = std::fs::remove_file(&probe);
+    }
+    ok
+}
+
+fn pick_windows_exe_asset(assets: &[GhAsset]) -> Option<&GhAsset> {
+    assets
+        .iter()
+        .find(|a| {
+            let n = a.name.to_ascii_lowercase();
+            n.ends_with(".exe")
+                && n.contains("vigia")
+                && !n.contains("setup")
+                && n.contains("x64")
+        })
+        .or_else(|| {
+            assets.iter().find(|a| {
+                let n = a.name.to_ascii_lowercase();
+                n.ends_with(".exe") && n.contains("vigia") && !n.contains("setup")
+            })
+        })
 }
 
 /// Checks GitHub Releases API for a version newer than `current_version`.
@@ -178,13 +255,7 @@ pub fn check_for_update(current_version: &str) -> Result<Option<UpdateInfo>> {
         return Ok(None);
     }
 
-    let (asset_name, download_url) = rel
-        .assets
-        .iter()
-        .find(|a| {
-            let n = a.name.to_ascii_lowercase();
-            n.ends_with(".exe") && n.contains("vigia")
-        })
+    let (asset_name, download_url) = pick_windows_exe_asset(&rel.assets)
         .map(|a| (a.name.clone(), a.browser_download_url.clone()))
         .unwrap_or_default();
 
@@ -211,10 +282,24 @@ pub fn check_for_update(current_version: &str) -> Result<Option<UpdateInfo>> {
 
 fn is_allowed_github_url(url: &str) -> bool {
     url.starts_with("https://github.com/PabloRS98/vigia/releases/download/")
+        && !url.contains("..")
+        && !url.contains('@')
 }
 
-/// Downloads the new executable, verifies SHA-256 when available, swaps it in place,
-/// updates `DisplayVersion` in the uninstall registry key, and spawns the new process.
+/// Returns true if the current executable runs from a dev build or external package manager.
+pub fn is_externally_managed() -> bool {
+    let Ok(cur) = std::env::current_exe() else {
+        return false;
+    };
+    let cur_lower = cur.to_string_lossy().to_ascii_lowercase();
+    cur_lower.contains("\\target\\")
+        || cur_lower.contains("\\microsoft\\winget\\")
+        || cur_lower.contains("\\scoop\\apps\\")
+        || cur_lower.contains("\\windowsapps\\")
+}
+
+/// Downloads SHA256SUMS.txt first (fail-closed), verifies URLs, downloads the new executable,
+/// verifies SHA-256, swaps it in place, updates `DisplayVersion`, and spawns the new process.
 /// Returns `Ok(true)` if the new process was launched and the caller should quit.
 pub fn download_and_install(info: &UpdateInfo) -> Result<bool> {
     let url = info.download_url.as_str();
@@ -225,17 +310,57 @@ pub fn download_and_install(info: &UpdateInfo) -> Result<bool> {
         anyhow::bail!("URL de actualización no permitida.");
     }
 
-    let cur = std::env::current_exe().context("No se pudo obtener la ruta actual")?;
-    if cur
-        .to_string_lossy()
-        .to_ascii_lowercase()
-        .contains("\\target\\")
-    {
-        anyhow::bail!("No se puede autoactualizar una compilación de desarrollo (target\\).");
+    if is_externally_managed() {
+        anyhow::bail!(
+            "Autoactualización desactivada en compilación de desarrollo (target\\) o gestor de paquetes (Winget/Scoop/Store)."
+        );
     }
 
-    let new_path: PathBuf = cur.with_file_name("vigia.new.exe");
-    let old_path: PathBuf = cur.with_file_name("vigia.old.exe");
+    let cur = std::env::current_exe().context("No se pudo obtener la ruta actual")?;
+    if let Some(dir) = cur.parent()
+        && !can_write_install_dir(dir)
+    {
+        anyhow::bail!(
+            "La carpeta de Vigía está protegida. Reabre Vigía como administrador para actualizar."
+        );
+    }
+
+    // Fail-closed: fetch and parse SHA256SUMS.txt BEFORE writing any executable to disk.
+    let Some(sum_url) = info.sha256_url.as_deref() else {
+        anyhow::bail!("La release no incluye SHA256SUMS.txt; descarga manualmente desde GitHub.");
+    };
+    if !is_allowed_github_url(sum_url) {
+        anyhow::bail!("URL de SHA256SUMS no permitida.");
+    }
+    let sum_res = run_hidden(
+        "curl.exe",
+        &[
+            "-fsSL",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            "--tlsv1.2",
+            "--connect-timeout",
+            "10",
+            "--max-time",
+            "20",
+            "-H",
+            "User-Agent: vigia-updater",
+            sum_url,
+        ],
+    )
+    .context("No se pudo descargar SHA256SUMS.txt")?;
+    if !sum_res.status.success() {
+        anyhow::bail!("No se pudo verificar la integridad SHA-256 de la descarga.");
+    }
+    let body = String::from_utf8_lossy(&sum_res.stdout);
+    let Some(expected) = parse_sha256sums_line(&body, &info.asset_name) else {
+        anyhow::bail!("SHA256SUMS.txt no contiene el hash del ejecutable.");
+    };
+
+    let new_path: PathBuf = cur.with_file_name(NEW_EXE_NAME);
+    let old_path: PathBuf = cur.with_file_name(OLD_EXE_NAME);
     let _ = std::fs::remove_file(&new_path);
 
     let new_str = new_path.to_string_lossy().to_string();
@@ -244,6 +369,8 @@ pub fn download_and_install(info: &UpdateInfo) -> Result<bool> {
         &[
             "-fsSL",
             "--proto",
+            "=https",
+            "--proto-redir",
             "=https",
             "--tlsv1.2",
             "--connect-timeout",
@@ -264,42 +391,13 @@ pub fn download_and_install(info: &UpdateInfo) -> Result<bool> {
         anyhow::bail!("Error al descargar el ejecutable actualizado");
     }
 
-    // Fail-closed SHA-256 verification when SHA256SUMS(.txt) is published.
-    let Some(sum_url) = info.sha256_url.as_deref() else {
-        let _ = std::fs::remove_file(&new_path);
-        anyhow::bail!("La release no incluye SHA256SUMS.txt; descarga manualmente desde GitHub.");
+    let actual = match sha256_file(&new_path) {
+        Ok(h) => h,
+        Err(e) => {
+            let _ = std::fs::remove_file(&new_path);
+            return Err(e);
+        }
     };
-    if !is_allowed_github_url(sum_url) {
-        let _ = std::fs::remove_file(&new_path);
-        anyhow::bail!("URL de SHA256SUMS no permitida.");
-    }
-    let sum_res = run_hidden(
-        "curl.exe",
-        &[
-            "-fsSL",
-            "--proto",
-            "=https",
-            "--tlsv1.2",
-            "--connect-timeout",
-            "10",
-            "--max-time",
-            "20",
-            "-H",
-            "User-Agent: vigia-updater",
-            sum_url,
-        ],
-    )
-    .context("No se pudo descargar SHA256SUMS.txt")?;
-    if !sum_res.status.success() {
-        let _ = std::fs::remove_file(&new_path);
-        anyhow::bail!("No se pudo verificar la integridad SHA-256 de la descarga.");
-    }
-    let body = String::from_utf8_lossy(&sum_res.stdout);
-    let Some(expected) = parse_sha256sums_line(&body, &info.asset_name) else {
-        let _ = std::fs::remove_file(&new_path);
-        anyhow::bail!("SHA256SUMS.txt no contiene el hash del ejecutable.");
-    };
-    let actual = sha256_file(&new_path)?;
     if actual != expected {
         let _ = std::fs::remove_file(&new_path);
         anyhow::bail!(
@@ -317,14 +415,129 @@ pub fn download_and_install(info: &UpdateInfo) -> Result<bool> {
         return Err(anyhow::anyhow!("Error instalando la nueva versión: {e}"));
     }
 
+    let pending_path = cur.with_file_name(UPDATE_PENDING_NAME);
+    let ok_path = cur.with_file_name(UPDATE_OK_NAME);
+    let _ = std::fs::remove_file(&ok_path);
+    let _ = std::fs::write(&pending_path, info.version.as_bytes());
+
     update_display_version(&info.version);
 
-    // Pass current PID so the new instance waits for our SingleInstance mutex to be released.
+    // Pass current PID so the new instance waits for our SingleInstance mutex to be released,
+    // and ask it to confirm startup only after its window is open and stable.
+    let pid = std::process::id().to_string();
+    let child = match std::process::Command::new(&cur)
+        .args(["--wait-pid", &pid, "--confirm-update"])
+        .spawn()
+    {
+        Ok(c) => c,
+        Err(e) => {
+            // Immediate spawn failure: restore previous executable right away.
+            let _ = std::fs::rename(&cur, cur.with_file_name(FAILED_EXE_NAME));
+            let _ = std::fs::rename(&old_path, &cur);
+            let _ = std::fs::remove_file(&pending_path);
+            return Err(anyhow::anyhow!(
+                "No se pudo iniciar la nueva versión ({e}); se restauró la anterior."
+            ));
+        }
+    };
+
+    // Launch the OLD, known-good binary as an independent watchdog so rollback never
+    // depends on the new version being able to start.
+    let new_pid = child.id().to_string();
+    let cur_str = cur.to_string_lossy().to_string();
+    let _ = std::process::Command::new(&old_path)
+        .args(["--watch-update", &new_pid, &cur_str])
+        .spawn();
+    Ok(true)
+}
+
+/// Checks if a Windows PID is still running.
+#[cfg(windows)]
+fn is_pid_alive(pid: u32) -> bool {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{
+        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, GetExitCodeProcess,
+    };
+    const STILL_ACTIVE: u32 = 259;
+    unsafe {
+        let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+            return false;
+        };
+        let mut code = 0u32;
+        let ok = GetExitCodeProcess(handle, &mut code).is_ok();
+        let _ = CloseHandle(handle);
+        ok && code == STILL_ACTIVE
+    }
+}
+
+/// Restores `target_exe` from `backup_exe` (preserving the broken binary as `vigia.failed.exe`).
+pub fn restore_from_backup(backup_exe: &Path, target_exe: &Path) -> Result<()> {
+    let failed_path = target_exe.with_file_name(FAILED_EXE_NAME);
+    let _ = std::fs::remove_file(&failed_path);
+    if target_exe.exists() {
+        let _ = std::fs::rename(target_exe, &failed_path);
+    }
+    std::fs::copy(backup_exe, target_exe)
+        .context("No se pudo restaurar la versión anterior desde vigia.old.exe")?;
+    let _ = std::fs::remove_file(target_exe.with_file_name(UPDATE_PENDING_NAME));
+    Ok(())
+}
+
+/// Independent watchdog executed by the previous (`vigia.old.exe`) binary.
+/// Returns `Ok(true)` if the new version confirmed healthy startup, or `Ok(false)` if rolled back/timed out.
+pub fn watch_update(new_pid: u32, target_exe: &Path, timeout_secs: u64, relaunch: bool) -> Result<bool> {
+    let ok_path = target_exe.with_file_name(UPDATE_OK_NAME);
+    let pending_path = target_exe.with_file_name(UPDATE_PENDING_NAME);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(timeout_secs);
+
+    while std::time::Instant::now() < deadline {
+        if ok_path.exists() {
+            let _ = std::fs::remove_file(&pending_path);
+            return Ok(true);
+        }
+        if !is_pid_alive(new_pid) {
+            let self_exe = std::env::current_exe().unwrap_or_else(|_| target_exe.with_file_name(OLD_EXE_NAME));
+            restore_from_backup(&self_exe, target_exe)?;
+            if relaunch {
+                let _ = std::process::Command::new(target_exe)
+                    .arg("--rollback-notice")
+                    .spawn();
+            }
+            return Ok(false);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    // Timed out while process is still alive without confirmation: keep vigia.old.exe intact.
+    Ok(false)
+}
+
+/// Manual rollback requested from Settings when `vigia.old.exe` exists.
+pub fn rollback_to_previous() -> Result<bool> {
+    let cur = std::env::current_exe().context("No se pudo obtener la ruta actual")?;
+    if let Some(dir) = cur.parent()
+        && !can_write_install_dir(dir)
+    {
+        anyhow::bail!("La carpeta de Vigía está protegida. Reabre Vigía como administrador.");
+    }
+    let old_path = cur.with_file_name(OLD_EXE_NAME);
+    if !old_path.exists() {
+        anyhow::bail!("No hay ninguna versión anterior guardada para restaurar.");
+    }
+    let failed_path = cur.with_file_name(FAILED_EXE_NAME);
+    let _ = std::fs::remove_file(&failed_path);
+    std::fs::rename(&cur, &failed_path)
+        .context("No se pudo apartar el ejecutable actual")?;
+    if let Err(e) = std::fs::rename(&old_path, &cur) {
+        let _ = std::fs::rename(&failed_path, &cur);
+        return Err(anyhow::anyhow!("No se pudo restaurar la versión anterior: {e}"));
+    }
+    let _ = std::fs::remove_file(cur.with_file_name(UPDATE_PENDING_NAME));
+    let _ = std::fs::remove_file(cur.with_file_name(UPDATE_OK_NAME));
     let pid = std::process::id().to_string();
     std::process::Command::new(&cur)
         .args(["--wait-pid", &pid])
         .spawn()
-        .context("Actualización instalada, pero no se pudo reiniciar Vigía")?;
+        .context("Versión anterior restaurada, pero no se pudo reiniciar Vigía")?;
     Ok(true)
 }
 
@@ -353,11 +566,97 @@ mod tests {
     #[test]
     fn sha256sums_parser() {
         let digest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-        let body = format!("{digest}  vigia-0.4.0-windows-x64.exe\n");
+        let body = format!("\u{feff}{digest}  Vigia_0.6.4_windows_x64.exe\n");
         assert_eq!(
-            parse_sha256sums_line(&body, "vigia-0.4.0-windows-x64.exe"),
+            parse_sha256sums_line(&body, "Vigia_0.6.4_windows_x64.exe"),
+            Some(digest.to_string())
+        );
+        let legacy = format!("{digest}  vigia-0.4.0-windows-x64.exe\n");
+        assert_eq!(
+            parse_sha256sums_line(&legacy, "vigia-0.4.0-windows-x64.exe"),
             Some(digest.to_string())
         );
         assert_eq!(parse_sha256sums_line(&body, "other.exe"), None);
+    }
+
+    #[test]
+    fn picks_real_release_exe_not_zip_or_setup() {
+        let assets = vec![
+            GhAsset {
+                name: "SHA256SUMS.txt".into(),
+                browser_download_url: "https://example/sums".into(),
+            },
+            GhAsset {
+                name: "vigia-0.6.3-windows-x64-portable.zip".into(),
+                browser_download_url: "https://example/zip".into(),
+            },
+            GhAsset {
+                name: "vigia-0.6.3-windows-x64-setup.exe".into(),
+                browser_download_url: "https://example/setup".into(),
+            },
+            GhAsset {
+                name: "vigia-0.6.3-windows-x64.exe".into(),
+                browser_download_url: "https://example/exe".into(),
+            },
+        ];
+        assert_eq!(
+            pick_windows_exe_asset(&assets).map(|a| a.name.as_str()),
+            Some("vigia-0.6.3-windows-x64.exe")
+        );
+    }
+
+    #[test]
+    fn rollback_and_cleanup_wait_for_confirmation() {
+        let dir = std::env::temp_dir().join(format!("vigia_upd_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let target = dir.join("vigia.exe");
+        let old = dir.join(OLD_EXE_NAME);
+        let pending = dir.join(UPDATE_PENDING_NAME);
+        let ok = dir.join(UPDATE_OK_NAME);
+        let failed = dir.join(FAILED_EXE_NAME);
+
+        std::fs::write(&old, b"OLD_VERSION").unwrap();
+        std::fs::write(&target, b"BROKEN_NEW_VERSION").unwrap();
+        std::fs::write(&pending, b"0.9.9").unwrap();
+
+        // While pending exists, cleanup must NOT delete vigia.old.exe.
+        cleanup_old_exe_in_dir(&dir);
+        assert!(old.exists());
+
+        // Simulate rollback from backup.
+        restore_from_backup(&old, &target).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"OLD_VERSION");
+        assert_eq!(std::fs::read(&failed).unwrap(), b"BROKEN_NEW_VERSION");
+        assert!(!pending.exists());
+
+        // Once confirmed via vigia.update.ok and no pending marker, cleanup deletes vigia.old.exe.
+        std::fs::write(&ok, b"ok").unwrap();
+        cleanup_old_exe_in_dir(&dir);
+        assert!(!old.exists());
+        assert!(!ok.exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn watch_update_detects_confirmation_file() {
+        let dir = std::env::temp_dir().join(format!("vigia_watch_ok_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let target = dir.join("vigia.exe");
+        let pending = dir.join(UPDATE_PENDING_NAME);
+        let ok = dir.join(UPDATE_OK_NAME);
+        std::fs::write(&target, b"NEW_OK").unwrap();
+        std::fs::write(&pending, b"0.9.9").unwrap();
+        std::fs::write(&ok, b"ok").unwrap();
+
+        assert!(watch_update(std::process::id(), &target, 3, false).unwrap());
+        assert!(!pending.exists());
+        assert_eq!(std::fs::read(&target).unwrap(), b"NEW_OK");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -31,32 +31,38 @@ jobs:
 
       - name: Package release assets
         shell: pwsh
+        env:
+          TAG_NAME: ${{ github.ref_name }}
         run: |
-          $tag = "${{ github.ref_name }}"
+          $tag = $env:TAG_NAME
           $ver = $tag.TrimStart("v")
+          $cargoVer = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
+          if ($ver -ne $cargoVer) {
+            throw "Tag version ($ver) does not match Cargo.toml version ($cargoVer)"
+          }
           $pkg = "dist"
-          $stage = "$pkg\vigia-$ver-windows-x64-portable"
+          $stage = "$pkg\Vigia_${ver}_windows_x64"
           New-Item -ItemType Directory -Force -Path "$stage\scripts" | Out-Null
 
-          Copy-Item target\release\vigia.exe "$pkg\vigia-$ver-windows-x64.exe" -Force
+          Copy-Item target\release\vigia.exe "$pkg\Vigia_${ver}_windows_x64.exe" -Force
           Copy-Item target\release\vigia.exe "$stage\vigia.exe" -Force
           Copy-Item README.md, LICENSE "$stage\" -Force
           Copy-Item scripts\install.ps1, scripts\uninstall.ps1 "$stage\scripts\" -Force
-          Compress-Archive -Path "$stage\*" -DestinationPath "$pkg\vigia-$ver-windows-x64-portable.zip" -Force
+          Compress-Archive -Path "$stage\*" -DestinationPath "$pkg\Vigia_${ver}_windows_x64.zip" -Force
 
-          $exeHash = (Get-FileHash "$pkg\vigia-$ver-windows-x64.exe" -Algorithm SHA256).Hash.ToLower()
-          $zipHash = (Get-FileHash "$pkg\vigia-$ver-windows-x64-portable.zip" -Algorithm SHA256).Hash.ToLower()
+          $exeHash = (Get-FileHash "$pkg\Vigia_${ver}_windows_x64.exe" -Algorithm SHA256).Hash.ToLower()
+          $zipHash = (Get-FileHash "$pkg\Vigia_${ver}_windows_x64.zip" -Algorithm SHA256).Hash.ToLower()
           @(
-            "$exeHash  vigia-$ver-windows-x64.exe",
-            "$zipHash  vigia-$ver-windows-x64-portable.zip"
+            "$exeHash  Vigia_${ver}_windows_x64.exe",
+            "$zipHash  Vigia_${ver}_windows_x64.zip"
           ) | Set-Content -Path "$pkg\SHA256SUMS.txt" -Encoding ascii
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist\vigia-*-windows-x64.exe
-            dist\vigia-*-windows-x64-portable.zip
+            dist\Vigia_*_windows_x64.exe
+            dist\Vigia_*_windows_x64.zip
             dist\SHA256SUMS.txt
           generate_release_notes: true
           body: |

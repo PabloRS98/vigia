@@ -93,6 +93,13 @@ export component CustomizePage inherits VerticalLayout {
                                 font-weight: 600;
                                 color: Theme.text;
                                 vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+                            if t.group != "" : Badge {
+                                text: t.group;
+                                bg: Theme.surface-alt;
+                                fg: Theme.text-muted;
                             }
                             if t.recommended : Badge {
                                 text: @tr("Recomendado");

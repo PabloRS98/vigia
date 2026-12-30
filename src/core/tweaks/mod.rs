@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Tweak {
     pub id: String,
-    pub category: String, // privacy | performance | interface
+    pub category: String, // privacy | performance | interface | customize
     pub group: String,
     pub title: String,
     pub description: String,

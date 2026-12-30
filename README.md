@@ -8,8 +8,11 @@ Inspired by the philosophy of [Argus](https://github.com/Ray-lea/Argus), written
 
 ## Downloads
 
+[![CI](https://github.com/PabloRS98/vigia/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/PabloRS98/vigia/actions/workflows/ci.yml)
 [![Latest Release](https://img.shields.io/github/v/release/PabloRS98/vigia?label=Release&style=flat-square)](https://github.com/PabloRS98/vigia/releases/latest)
 [![MIT License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
+[![Website](https://img.shields.io/badge/web-pablors.net-111827?style=flat-square)](https://pablors.net)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-pablors-FFDD00?style=flat-square&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/pablors)
 
 | Download | Description |
 | --- | --- |
@@ -47,7 +50,7 @@ Inspired by the philosophy of [Argus](https://github.com/Ray-lea/Argus), written
 - **Change History**: local backups in `%LOCALAPPDATA%\Vigia\backups\` for one-click rollback, plus quick access to Windows System Restore (`rstrui.exe`).
 - **Applications (Uninstaller)**: Win32 programs (auto-detects silent uninstall flags for MSI, Inno Setup, and NSIS) and Microsoft Store apps (with recommended bloatware tagging, protected system-package guard, **last-used age**, and **sortable columns**).
 - **Settings**: System / Dark / Light theme, **Simple / Advanced mode**, refresh interval, automatic restore point, start with Windows, background tracking (1 h / 24 h history), optional Task Manager (`taskmgr.exe`) replacement via IFEO, and **built-in GitHub Releases auto-updater**.
-- **Customization *(Coming Soon)***: planned Windhawk-inspired taskbar, visual, and ultralight widget tweaks.
+- **Customization (Layer 0 · Ring-3)**: 13 native, reversible taskbar, Explorer, and visual performance tweaks (0 MB RAM, no DLL injection) plus a floating mini-monitor.
 
 ## Installation on Windows
 

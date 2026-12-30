@@ -13,6 +13,7 @@ export global SettingsState {
     in-out property <bool> replace-taskmgr: false;
     in-out property <bool> start-with-windows: false;
     in-out property <bool> background-tracking: false;
+    in-out property <bool> alerts-enabled: false;
     in-out property <bool> advanced-mode: false;
     in-out property <bool> can-replace-taskmgr: false;
     in-out property <string> version: "0.1.0";
@@ -20,6 +21,8 @@ export global SettingsState {
     in-out property <bool> checking-updates: false;
     in-out property <bool> updating: false;
     in-out property <bool> update-available: false;
+    in-out property <bool> externally-managed: false;
+    in-out property <bool> has-previous-version: false;
     in-out property <string> update-status: @tr("Pulsa «Buscar actualizaciones» para comprobar si hay una nueva versión.");
     callback theme-changed(int);
     callback refresh-changed(int);
@@ -27,10 +30,12 @@ export global SettingsState {
     callback toggle-replace-taskmgr(bool);
     callback toggle-start-with-windows(bool);
     callback toggle-background-tracking(bool);
+    callback toggle-alerts(bool);
     callback toggle-advanced-mode(bool);
     callback toggle-check-updates(bool);
     callback check-updates();
     callback install-update();
+    callback rollback-update();
     callback open-releases();
     callback open-support();
 }
@@ -148,6 +153,15 @@ export component SettingsPage inherits ScrollView {
             }
             Rectangle { height: 1px; background: Theme.border-subtle; }
             SettingRow {
+                title: @tr("Alertas del sistema (cero fatiga)");
+                description: @tr("Avisa solo ante carga sostenida de CPU/RAM (>= 90 %), temperatura alta o salud SMART degradada, con enfriamiento de 15 min.");
+                ToggleSwitch {
+                    checked: SettingsState.alerts-enabled;
+                    toggled(v) => { SettingsState.toggle-alerts(v); }
+                }
+            }
+            Rectangle { height: 1px; background: Theme.border-subtle; }
+            SettingRow {
                 title: @tr("Reemplazar el Administrador de tareas (Ctrl+Shift+Esc)");
                 description: SettingsState.can-replace-taskmgr
                     ? @tr("Intercepta taskmgr.exe mediante IFEO para abrir Vigía. Totalmente reversible.")
@@ -207,7 +221,12 @@ export component SettingsPage inherits ScrollView {
                         enabled: !SettingsState.checking-updates && !SettingsState.updating;
                         clicked => { SettingsState.check-updates(); }
                     }
-                    if SettingsState.update-available : VButton {
+                    if SettingsState.has-previous-version : VButton {
+                        text: @tr("Volver a la versión anterior");
+                        enabled: !SettingsState.updating;
+                        clicked => { SettingsState.rollback-update(); }
+                    }
+                    if SettingsState.update-available && !SettingsState.externally-managed : VButton {
                         text: SettingsState.updating ? @tr("Actualizando…") : @tr("Actualizar ahora");
                         primary: true;
                         enabled: !SettingsState.updating;

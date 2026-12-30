@@ -7,7 +7,10 @@ use crate::core::integration::{
 };
 use crate::core::sampler::SharedSampler;
 use crate::core::settings::{Settings, ThemeMode};
-use crate::core::updater::{UpdateInfo, check_for_update, download_and_install};
+use crate::core::updater::{
+    UpdateInfo, check_for_update, download_and_install, has_previous_version,
+    is_externally_managed, rollback_to_previous,
+};
 use crate::{AppWindow, SettingsState, Theme};
 use slint::ComponentHandle;
 use std::cell::RefCell;
@@ -33,10 +36,21 @@ pub fn wire(ui: &AppWindow, settings: &Settings, sampler: Rc<SharedSampler>) {
     st.set_replace_taskmgr(is_taskmgr_replaced());
     st.set_start_with_windows(is_autostart_enabled());
     st.set_background_tracking(settings.background_tracking);
+    st.set_alerts_enabled(settings.alerts_enabled);
+    crate::app::performance::set_alerts_enabled(settings.alerts_enabled);
     st.set_advanced_mode(settings.advanced_mode);
     st.set_can_replace_taskmgr(is_installed_exe());
     st.set_version(env!("CARGO_PKG_VERSION").into());
     st.set_check_updates_on_start(settings.check_updates_on_start);
+    let managed = is_externally_managed();
+    st.set_externally_managed(managed);
+    st.set_has_previous_version(has_previous_version());
+    if managed {
+        st.set_update_status(
+            "Actualización automática desactivada (compilación de desarrollo o Winget/Scoop/Store)."
+                .into(),
+        );
+    }
 
     let weak = ui.as_weak();
     st.on_theme_changed(move |idx| {
@@ -147,6 +161,26 @@ pub fn wire(ui: &AppWindow, settings: &Settings, sampler: Rc<SharedSampler>) {
     });
 
     let weak = ui.as_weak();
+    st.on_toggle_alerts(move |val| {
+        let mut s = Settings::load();
+        s.alerts_enabled = val;
+        let _ = s.save();
+        crate::app::performance::set_alerts_enabled(val);
+        if let Some(ui) = weak.upgrade() {
+            ui.global::<SettingsState>().set_alerts_enabled(val);
+            crate::app::show_toast(
+                &ui,
+                "info",
+                if val {
+                    "Alertas del sistema activadas (enfriamiento de 15 min)"
+                } else {
+                    "Alertas del sistema desactivadas"
+                },
+            );
+        }
+    });
+
+    let weak = ui.as_weak();
     st.on_toggle_check_updates(move |val| {
         let mut s = Settings::load();
         s.check_updates_on_start = val;
@@ -177,37 +211,28 @@ pub fn wire(ui: &AppWindow, settings: &Settings, sampler: Rc<SharedSampler>) {
 
     let weak = ui.as_weak();
     st.on_install_update(move || {
+        if let Some(ui) = weak.upgrade() {
+            install_pending_update(&ui);
+        }
+    });
+
+    let weak = ui.as_weak();
+    st.on_rollback_update(move || {
         let Some(ui) = weak.upgrade() else { return };
-        let info = PENDING_UPDATE.with(|c| c.borrow().clone());
-        let Some(info) = info else { return };
-
-        let st = ui.global::<SettingsState>();
-        st.set_updating(true);
-        st.set_update_status(format!("Descargando Vigía v{}…", info.version).into());
-
-        let weak_bg = ui.as_weak();
-        let info_clone = info.clone();
-        std::thread::spawn(move || {
-            let res = download_and_install(&info_clone);
-            let _ = slint::invoke_from_event_loop(move || match res {
+        crate::app::ask_confirm(
+            &ui,
+            "Volver a la versión anterior",
+            "¿Quieres restaurar la versión anterior de Vigía y reiniciar? Tus ajustes no se perderán.",
+            "Restaurar",
+            false,
+            |ui| match rollback_to_previous() {
                 Ok(true) => {
                     let _ = slint::quit_event_loop();
                 }
-                Ok(false) => {
-                    if let Some(ui) = weak_bg.upgrade() {
-                        ui.global::<SettingsState>().set_updating(false);
-                    }
-                }
-                Err(e) => {
-                    if let Some(ui) = weak_bg.upgrade() {
-                        let st = ui.global::<SettingsState>();
-                        st.set_updating(false);
-                        st.set_update_status(e.to_string().into());
-                        crate::app::show_toast(&ui, "warning", &e.to_string());
-                    }
-                }
-            });
-        });
+                Ok(false) => {}
+                Err(e) => crate::app::show_toast(ui, "warning", &e.to_string()),
+            },
+        );
     });
 
     let weak = ui.as_weak();
@@ -256,7 +281,40 @@ pub fn wire(ui: &AppWindow, settings: &Settings, sampler: Rc<SharedSampler>) {
     });
 }
 
-/// Runs a non-blocking GitHub Releases check. When `silent` is true, only notifies if an update exists.
+fn install_pending_update(ui: &AppWindow) {
+    let info = PENDING_UPDATE.with(|c| c.borrow().clone());
+    let Some(info) = info else { return };
+
+    let st = ui.global::<SettingsState>();
+    st.set_updating(true);
+    st.set_update_status(format!("Descargando Vigía v{}…", info.version).into());
+
+    let weak_bg = ui.as_weak();
+    std::thread::spawn(move || {
+        let res = download_and_install(&info);
+        let _ = slint::invoke_from_event_loop(move || match res {
+            Ok(true) => {
+                let _ = slint::quit_event_loop();
+            }
+            Ok(false) => {
+                if let Some(ui) = weak_bg.upgrade() {
+                    ui.global::<SettingsState>().set_updating(false);
+                }
+            }
+            Err(e) => {
+                if let Some(ui) = weak_bg.upgrade() {
+                    let st = ui.global::<SettingsState>();
+                    st.set_updating(false);
+                    st.set_update_status(e.to_string().into());
+                    crate::app::show_toast(&ui, "warning", &e.to_string());
+                }
+            }
+        });
+    });
+}
+
+/// Runs a non-blocking GitHub Releases check.
+/// When `silent` is true (startup check), asks the user with a confirmation dialog if an update exists.
 pub fn start_update_check(ui: &AppWindow, silent: bool) {
     let st = ui.global::<SettingsState>();
     if !silent {
@@ -273,11 +331,34 @@ pub fn start_update_check(ui: &AppWindow, silent: bool) {
             st.set_checking_updates(false);
             match res {
                 Ok(Some(info)) => {
-                    let msg = format!("Nueva versión disponible: {}", info.tag);
+                    let tag = info.tag.clone();
+                    let msg = format!("Nueva versión disponible: {tag}");
+                    let managed = is_externally_managed();
                     PENDING_UPDATE.with(|c| *c.borrow_mut() = Some(info));
-                    st.set_update_available(true);
-                    st.set_update_status(msg.clone().into());
-                    crate::app::show_toast(&ui, "info", &msg);
+                    st.set_externally_managed(managed);
+                    st.set_update_available(!managed);
+                    st.set_update_status(
+                        if managed {
+                            format!("{msg} (actualízala desde Winget/Scoop/Store o GitHub).")
+                        } else {
+                            msg.clone()
+                        }
+                        .into(),
+                    );
+                    if silent && !managed {
+                        crate::app::ask_confirm(
+                            &ui,
+                            "Nueva versión disponible",
+                            &format!(
+                                "Hay una nueva versión de Vigía ({tag}). Tus ajustes se conservarán y si la nueva no abre se restaurará la anterior. ¿Quieres actualizar ahora?"
+                            ),
+                            "Actualizar ahora",
+                            false,
+                            install_pending_update,
+                        );
+                    } else {
+                        crate::app::show_toast(&ui, "info", &msg);
+                    }
                 }
                 Ok(None) => {
                     st.set_update_available(false);

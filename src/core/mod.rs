@@ -1,4 +1,5 @@
 pub mod admin_task;
+pub mod alerts;
 pub mod antidrift;
 pub mod apps;
 pub mod backup;

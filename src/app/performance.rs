@@ -1,14 +1,27 @@
 //! Wiring for the Performance page with 60s / 1h / 24h history and contextual hardware info.
 
+use crate::core::alerts::{AlertMonitor, AlertThresholds};
 use crate::core::format::{format_bytes, format_percent, format_rate, format_uptime};
 use crate::core::hardware::ram_hardware_info;
 use crate::core::performance::{cpu_arch, try_read_cpu_temp_celsius, windows_version};
 use crate::core::sampler::{SystemSnapshot, sparkline_area_path, sparkline_line_path};
+use crate::core::smart::{DiskHealth, query_disk_health};
 use crate::{AppWindow, InfoEntry, Nav, PerfMetricCard, PerfState};
 use slint::{Color, ComponentHandle, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+static ALERTS_ENABLED: AtomicBool = AtomicBool::new(false);
+
+pub fn set_alerts_enabled(enabled: bool) {
+    ALERTS_ENABLED.store(enabled, Ordering::Relaxed);
+    if !enabled {
+        ALERT_MONITOR.with(|m| m.borrow_mut().reset_streaks());
+    }
+}
 
 #[derive(Default)]
 struct PerfAnim {
@@ -20,9 +33,11 @@ struct PerfAnim {
 
 thread_local! {
     static PERF_ANIM: RefCell<PerfAnim> = RefCell::new(PerfAnim::default());
+    static ALERT_MONITOR: RefCell<AlertMonitor> = RefCell::new(AlertMonitor::new(AlertThresholds::default()));
     static CARDS_MODEL: RefCell<Option<Rc<VecModel<PerfMetricCard>>>> = const { RefCell::new(None) };
     static INFO_MODEL: RefCell<Option<Rc<VecModel<InfoEntry>>>> = const { RefCell::new(None) };
     static LAST_SEQ: Cell<u64> = const { Cell::new(0) };
+    static LAST_ALERT_SEQ: Cell<u64> = const { Cell::new(0) };
     static DIRTY: Cell<bool> = const { Cell::new(true) };
 }
 
@@ -55,22 +70,102 @@ pub fn tick_animation(ui: &AppWindow) {
     }
 }
 
-fn cached_temp() -> Option<f32> {
-    static TEMP: OnceLock<Mutex<Option<f32>>> = OnceLock::new();
+struct TimedCache<T> {
+    value: T,
+    updated_at: Option<Instant>,
+    ttl: Duration,
+    generation: u64,
+    in_flight: bool,
+}
+
+struct InFlightReset<'a, T>(&'a Mutex<TimedCache<T>>);
+
+impl<T> Drop for InFlightReset<'_, T> {
+    fn drop(&mut self) {
+        if let Ok(mut g) = self.0.lock() {
+            g.in_flight = false;
+        }
+    }
+}
+
+fn cached_temp() -> (Option<f32>, u64) {
+    static TEMP: OnceLock<Mutex<TimedCache<Option<f32>>>> = OnceLock::new();
     let m = TEMP.get_or_init(|| {
-        let cell = Mutex::new(None);
-        // Fetch once in background so UI never blocks.
+        Mutex::new(TimedCache {
+            value: None,
+            updated_at: None,
+            ttl: Duration::from_secs(60),
+            generation: 0,
+            in_flight: false,
+        })
+    });
+    let mut should_spawn = false;
+    let out = if let Ok(mut g) = m.lock() {
+        let stale = g.updated_at.is_none_or(|t| t.elapsed() >= g.ttl);
+        if stale && !g.in_flight {
+            g.in_flight = true;
+            should_spawn = true;
+        }
+        (g.value, g.generation)
+    } else {
+        (None, 0)
+    };
+    if should_spawn {
         std::thread::spawn(|| {
+            let Some(m) = TEMP.get() else { return };
+            let _reset = InFlightReset(m);
             let t = try_read_cpu_temp_celsius();
-            if let Some(m) = TEMP.get()
-                && let Ok(mut g) = m.lock()
-            {
-                *g = t;
+            if let Ok(mut g) = m.lock() {
+                // Back off aggressively (10 min) when ACPI temp is unavailable in Ring-3.
+                g.ttl = if t.is_some() {
+                    Duration::from_secs(60)
+                } else {
+                    Duration::from_secs(600)
+                };
+                g.value = t;
+                g.generation = g.generation.saturating_add(1);
+                g.updated_at = Some(Instant::now());
             }
         });
-        cell
+    }
+    out
+}
+
+fn cached_smart() -> Arc<[DiskHealth]> {
+    static SMART: OnceLock<Mutex<TimedCache<Arc<[DiskHealth]>>>> = OnceLock::new();
+    let m = SMART.get_or_init(|| {
+        Mutex::new(TimedCache {
+            value: Arc::from([]),
+            updated_at: None,
+            ttl: Duration::from_secs(300),
+            generation: 0,
+            in_flight: false,
+        })
     });
-    m.lock().ok().and_then(|g| *g)
+    let mut should_spawn = false;
+    let val = if let Ok(mut g) = m.lock() {
+        let stale = g.updated_at.is_none_or(|t| t.elapsed() >= g.ttl);
+        if stale && !g.in_flight {
+            g.in_flight = true;
+            should_spawn = true;
+        }
+        Arc::clone(&g.value)
+    } else {
+        Arc::from([])
+    };
+    if should_spawn {
+        std::thread::spawn(|| {
+            let Some(m) = SMART.get() else { return };
+            let _reset = InFlightReset(m);
+            let disks: Arc<[DiskHealth]> = query_disk_health().into();
+            if let Ok(mut g) = m.lock() {
+                g.value = disks;
+                g.generation = g.generation.saturating_add(1);
+                g.updated_at = Some(Instant::now());
+            }
+        });
+    }
+    val
 }
 
 pub fn wire(ui: &AppWindow) {
@@ -100,6 +195,34 @@ pub fn wire(ui: &AppWindow) {
 }
 
 pub fn update(ui: &AppWindow, snap: &SystemSnapshot) {
+    // Evaluate opt-in zero-fatigue alerts even when Performance page is not focused.
+    if ALERTS_ENABLED.load(Ordering::Relaxed) && snap.seq != LAST_ALERT_SEQ.with(|s| s.get()) {
+        LAST_ALERT_SEQ.with(|s| s.set(snap.seq));
+        let (temp, temp_gen) = cached_temp();
+        let smart = cached_smart();
+        let events = ALERT_MONITOR.with(|m| {
+            m.borrow_mut().evaluate(
+                Instant::now(),
+                snap.cpu_global,
+                snap.mem_percent,
+                temp,
+                temp_gen,
+                &smart,
+            )
+        });
+        if !events.is_empty() {
+            for ev in &events {
+                crate::core::logging::log_line("ALERT", &format!("[{}] {}", ev.kind.as_str(), ev.message));
+            }
+            let combined = events
+                .iter()
+                .map(|e| e.message.as_str())
+                .collect::<Vec<_>>()
+                .join(" · ");
+            crate::app::show_toast(ui, "warning", &combined);
+        }
+    }
+
     if ui.global::<Nav>().get_current_page() != "performance" {
         return;
     }
@@ -383,23 +506,42 @@ fn build_info(selected: &str, snap: &SystemSnapshot) -> (&'static str, Vec<InfoE
         } else {
             0.0
         };
-        return (
-            "Detalles del Disco",
-            vec![
-                entry("Volumen", d.name.clone()),
-                entry("Punto de montaje", d.mount.clone()),
-                entry("Espacio usado", format!("{} ({})", format_bytes(used), format_percent(pct))),
-                entry("Espacio libre", format_bytes(d.available_bytes)),
-                entry("Capacidad total", format_bytes(d.total_bytes)),
-                entry(
-                    "Actividad actual",
-                    format!("Lectura {} · Escritura {}", format_rate(d.read_bps), format_rate(d.write_bps)),
-                ),
-            ],
-        );
+        let mut rows = vec![
+            entry("Volumen", d.name.clone()),
+            entry("Punto de montaje", d.mount.clone()),
+            entry("Espacio usado", format!("{} ({})", format_bytes(used), format_percent(pct))),
+            entry("Espacio libre", format_bytes(d.available_bytes)),
+            entry("Capacidad total", format_bytes(d.total_bytes)),
+            entry(
+                "Actividad actual",
+                format!("Lectura {} · Escritura {}", format_rate(d.read_bps), format_rate(d.write_bps)),
+            ),
+        ];
+        let drive_letter = d
+            .mount
+            .chars()
+            .next()
+            .map(|c| c.to_ascii_uppercase().to_string())
+            .unwrap_or_default();
+        let smart = cached_smart();
+        if let Some(h) = smart.iter().find(|h| {
+            h.drive_letters
+                .iter()
+                .any(|l| l.eq_ignore_ascii_case(&drive_letter))
+        }) {
+            rows.push(entry("Salud SMART", format!("{} ({})", h.health_status, h.friendly_name)));
+            if let Some(t) = h.temperature_c {
+                rows.push(entry("Temperatura SMART", format!("{t} °C")));
+            }
+            if let Some(w) = h.wear_pct {
+                rows.push(entry("Desgaste SSD", format!("{w} %")));
+            }
+        }
+        return ("Detalles del Disco", rows);
     }
 
-    let temp_str = cached_temp()
+    let (temp_opt, _) = cached_temp();
+    let temp_str = temp_opt
         .map(|t| format!("{t:.1} °C").replace('.', ","))
         .unwrap_or_else(|| "No disponible sin permisos/sensor ACPI".into());
 

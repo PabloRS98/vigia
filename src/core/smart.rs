@@ -12,6 +12,8 @@ pub struct DiskHealth {
     pub temperature_c: Option<i32>,
     pub wear_pct: Option<u32>,
     pub power_on_hours: Option<u64>,
+    #[serde(default)]
+    pub drive_letters: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -25,6 +27,8 @@ struct RawDiskHealth {
     temperature: Option<i32>,
     wear: Option<u32>,
     power_on_hours: Option<u64>,
+    #[serde(default)]
+    drive_letters: Vec<String>,
 }
 
 /// Queries physical disk health and SMART counters (call infrequently, e.g. every 30-60s).
@@ -34,6 +38,11 @@ $disks = Get-PhysicalDisk -ErrorAction SilentlyContinue
 $out = foreach ($d in $disks) {
     $c = $null
     try { $c = $d | Get-StorageReliabilityCounter -ErrorAction Stop } catch {}
+    $letters = @()
+    try {
+        $num = [int]$d.DeviceId
+        $letters = @(Get-Partition -DiskNumber $num -ErrorAction SilentlyContinue | Where-Object { $_.DriveLetter } | ForEach-Object { [string]$_.DriveLetter })
+    } catch {}
     [PSCustomObject]@{
         friendly_name = [string]$d.FriendlyName
         media_type = [string]$d.MediaType
@@ -41,9 +50,10 @@ $out = foreach ($d in $disks) {
         temperature = if ($c) { $c.Temperature } else { $null }
         wear = if ($c) { $c.Wear } else { $null }
         power_on_hours = if ($c) { $c.PowerOnHours } else { $null }
+        drive_letters = $letters
     }
 }
-if ($out) { $out | ConvertTo-Json -Compress }
+if ($out) { $out | ConvertTo-Json -Depth 3 -Compress }
 "#;
     let Ok(raw) = run_powershell(script) else {
         return Vec::new();
@@ -74,6 +84,7 @@ pub fn parse_disk_health_json(raw: &str) -> Vec<DiskHealth> {
             temperature_c: r.temperature,
             wear_pct: r.wear,
             power_on_hours: r.power_on_hours,
+            drive_letters: r.drive_letters,
         })
         .collect()
 }

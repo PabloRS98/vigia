@@ -8,8 +8,11 @@ Inspirado en la filosofía de [Argus](https://github.com/Ray-lea/Argus), pero de
 
 ## Descargas
 
+[![CI](https://github.com/PabloRS98/vigia/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/PabloRS98/vigia/actions/workflows/ci.yml)
 [![Última versión](https://img.shields.io/github/v/release/PabloRS98/vigia?label=Release&style=flat-square)](https://github.com/PabloRS98/vigia/releases/latest)
 [![Licencia MIT](https://img.shields.io/badge/Licencia-MIT-blue?style=flat-square)](LICENSE)
+[![Web](https://img.shields.io/badge/web-pablors.net-111827?style=flat-square)](https://pablors.net)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-pablors-FFDD00?style=flat-square&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/pablors)
 
 | Descarga | Descripción |
 | --- | --- |
@@ -42,7 +45,7 @@ Inspirado en la filosofía de [Argus](https://github.com/Ray-lea/Argus), pero de
 - **Privacidad, Optimización e Historial**: ajustes seguros y moderados (telemetría, servicios, anuncios, Bing, Copilot, Recall, tareas, juegos, interfaz), copias locales en `%LOCALAPPDATA%\Vigia\backups\` para deshacer en un clic y acceso a Restaurar sistema (`rstrui.exe`).
 - **Aplicaciones**: desinstalador Win32 (modo silencioso MSI/Inno/NSIS) y Microsoft Store (bloatware recomendado + paquetes protegidos), columna **Sin uso desde** y **columnas ordenables**.
 - **Ajustes**: tema Sistema/Oscuro/Claro, **Modo simple / avanzado**, frecuencia de actualización, punto de restauración automático, inicio con Windows, seguimiento en segundo plano, reemplazo opcional de `taskmgr.exe` y **actualizador automático integrado**.
-- **Personalización *(Próximamente)***: barra de tareas, widgets ultraligeros y mejoras visuales inspiradas en Windhawk.
+- **Personalización (Capa 0 · Ring-3)**: 13 ajustes nativos y reversibles de barra de tareas, Explorador y efectos visuales (0 MB RAM, sin inyección de DLLs) junto con mini-monitor flotante.
 
 ## Instalación en Windows
 

@@ -166,6 +166,7 @@ pub fn wire(ui: &AppWindow) {
                     );
                     refresh_privacy(ui);
                     refresh_optimize(ui);
+                    refresh_customize(ui);
                     refresh_history(ui);
                 } else {
                     let req = AdminRequest {
@@ -187,6 +188,7 @@ pub fn wire(ui: &AppWindow) {
                                     );
                                     refresh_privacy(&ui);
                                     refresh_optimize(&ui);
+                                    refresh_customize(&ui);
                                     refresh_history(&ui);
                                 }
                                 Err(e) => crate::app::show_toast(&ui, "warning", &e.to_string()),

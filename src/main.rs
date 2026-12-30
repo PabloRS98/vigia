@@ -81,8 +81,23 @@ fn main() {
             _ => None,
         });
 
-    // Clean up any leftover executable from a previous auto-update.
-    core::updater::cleanup_old_exe();
+    // Independent rollback watchdog executed by the previous (known-good) binary.
+    if let Some(pos) = args.iter().position(|a| a == "--watch-update") {
+        if let (Some(pid_str), Some(target)) = (args.get(pos + 1), args.get(pos + 2))
+            && let Ok(new_pid) = pid_str.parse::<u32>()
+        {
+            let _ = core::updater::watch_update(new_pid, &PathBuf::from(target), 30, true);
+        }
+        return;
+    }
+
+    let confirm_update = args.iter().any(|a| a == "--confirm-update");
+    let rollback_notice = args.iter().any(|a| a == "--rollback-notice");
+
+    // Clean up any leftover executable only after a previous update confirmed healthy startup.
+    if !core::updater::has_pending_update() {
+        core::updater::cleanup_old_exe();
+    }
 
     // If restarted by the auto-updater or "relaunch as admin", wait until the previous PID actually exits.
     if let Some(pos) = args.iter().position(|a| a == "--wait-pid")
@@ -195,6 +210,27 @@ fn main() {
         app::settings::start_update_check(&ui, true);
     }
 
+    // Confirm healthy startup to the independent rollback watchdog only after the window is alive.
+    if confirm_update {
+        slint::Timer::single_shot(std::time::Duration::from_secs(2), || {
+            core::updater::mark_update_confirmed();
+        });
+    }
+
+    // Inform the user if the previous update failed to open and was rolled back automatically.
+    if rollback_notice {
+        let weak_rb = ui.as_weak();
+        slint::Timer::single_shot(std::time::Duration::from_millis(600), move || {
+            if let Some(ui) = weak_rb.upgrade() {
+                app::show_toast(
+                    &ui,
+                    "warning",
+                    "La nueva versión no pudo abrirse; se restauró la versión anterior.",
+                );
+            }
+        });
+    }
+
     // Populate initial page if navigating directly.
     match ui.global::<Nav>().get_current_page().as_str() {
         "home" => app::home::refresh_summary(&ui),
@@ -245,6 +281,7 @@ fn main() {
     let weak = ui.as_weak();
     let sampler_tick = std::rc::Rc::clone(&sampler);
     let mini_tick = std::rc::Rc::clone(&mini_mon);
+    let was_minimized = std::rc::Rc::new(std::cell::Cell::new(false));
     timer.start(
         slint::TimerMode::Repeated,
         std::time::Duration::from_millis(settings.refresh_ms.clamp(250, 5000)),
@@ -253,6 +290,19 @@ fn main() {
                 let mini_open = mini_tick.borrow().is_some();
                 let minimized = is_window_minimized(&ui);
                 sampler_tick.set_window_visible(!minimized || mini_open);
+                let prev_min = was_minimized.replace(minimized);
+                if prev_min && !minimized {
+                    // Window returned from tray/minimized (including via second-instance ShowWindow):
+                    // wake Slint's renderer so it never gets stuck on a blank/white surface.
+                    let _ = ui.show();
+                    ui.window().request_redraw();
+                    let weak_rd = ui.as_weak();
+                    slint::Timer::single_shot(std::time::Duration::from_millis(60), move || {
+                        if let Some(ui) = weak_rd.upgrade() {
+                            ui.window().request_redraw();
+                        }
+                    });
+                }
                 let snap = sampler_tick.snapshot();
                 if let Some(win) = mini_tick.borrow().as_ref() {
                     win.set_cpu_text(format!("{:.0} %", snap.cpu_global).into());
@@ -410,15 +460,24 @@ fn main() {
 
 fn restore_window(ui: &AppWindow) {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOW;
     if let Ok(handle) = ui.window().window_handle().window_handle()
         && let RawWindowHandle::Win32(win32) = handle.as_raw()
     {
         let hwnd = HWND(win32.hwnd.get() as *mut _);
         unsafe {
+            let _ = ShowWindow(hwnd, SW_SHOW);
             let _ = ShowWindow(hwnd, SW_RESTORE);
             let _ = SetForegroundWindow(hwnd);
         }
     }
+    ui.window().request_redraw();
+    let weak_rd = ui.as_weak();
+    slint::Timer::single_shot(std::time::Duration::from_millis(60), move || {
+        if let Some(ui) = weak_rd.upgrade() {
+            ui.window().request_redraw();
+        }
+    });
 }
 
 fn is_window_minimized(ui: &AppWindow) -> bool {
@@ -500,12 +559,21 @@ fn acquire_single_instance() -> bool {
 }
 
 fn activate_existing_window() {
+    use windows::Win32::Graphics::Gdi::{
+        RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME, RDW_INVALIDATE, RDW_UPDATENOW, RedrawWindow,
+    };
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOW;
     unsafe {
         if let Ok(hwnd) = FindWindowW(None, w!("Vigía")) {
             let _ = ShowWindow(hwnd, SW_SHOW);
             let _ = ShowWindow(hwnd, SW_RESTORE);
             let _ = SetForegroundWindow(hwnd);
+            let _ = RedrawWindow(
+                Some(hwnd),
+                None,
+                None,
+                RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME | RDW_UPDATENOW,
+            );
         }
     }
 }

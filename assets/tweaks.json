@@ -453,6 +453,71 @@
     ]
   },
   {
+    "id": "taskbar_hide_search",
+    "category": "customize",
+    "group": "Barra de tareas (Capa 0)",
+    "title": "Ocultar búsqueda en la barra de tareas",
+    "description": "Oculta el cuadro/icono de búsqueda para ganar espacio limpio (sigue funcionando al pulsar Win y escribir).",
+    "risk": "safe",
+    "recommended": false,
+    "requires": "none",
+    "ops": [
+      { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Search", "name": "SearchboxTaskbarMode", "kind": "dword", "value": 0, "default": 2 }
+    ]
+  },
+  {
+    "id": "explorer_show_hidden",
+    "category": "customize",
+    "group": "Explorador y navegación (Capa 0)",
+    "title": "Mostrar archivos y carpetas ocultos",
+    "description": "Hace visibles carpetas ocultas como AppData o archivos de configuración en el Explorador.",
+    "risk": "safe",
+    "recommended": false,
+    "requires": "restart_explorer",
+    "ops": [
+      { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "name": "Hidden", "kind": "dword", "value": 1, "default": 2 }
+    ]
+  },
+  {
+    "id": "explorer_launch_to_this_pc",
+    "category": "customize",
+    "group": "Explorador y navegación (Capa 0)",
+    "title": "Abrir el Explorador en «Este equipo»",
+    "description": "Abre directamente tus discos y unidades en lugar de la vista Inicio/Acceso rápido.",
+    "risk": "safe",
+    "recommended": true,
+    "requires": "none",
+    "ops": [
+      { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "name": "LaunchTo", "kind": "dword", "value": 1, "default": 2 }
+    ]
+  },
+  {
+    "id": "visual_disable_transparency",
+    "category": "customize",
+    "group": "Visual y rendimiento (Capa 0)",
+    "title": "Desactivar efectos de transparencia",
+    "description": "Reduce carga de composición en GPU/DWM quitando transparencias de barra y menús.",
+    "risk": "safe",
+    "recommended": false,
+    "requires": "restart_explorer",
+    "ops": [
+      { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "name": "EnableTransparency", "kind": "dword", "value": 0, "default": 1 }
+    ]
+  },
+  {
+    "id": "visual_disable_taskbar_animations",
+    "category": "customize",
+    "group": "Visual y rendimiento (Capa 0)",
+    "title": "Desactivar animaciones de la barra de tareas",
+    "description": "Acelera el cambio de ventanas y popups de la barra sin tocar métricas de sistema (completo en Win10, parcial en Win11).",
+    "risk": "safe",
+    "recommended": false,
+    "requires": "restart_explorer",
+    "ops": [
+      { "type": "reg", "hive": "HKCU", "path": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "name": "TaskbarAnimations", "kind": "dword", "value": 0, "default": 1 }
+    ]
+  },
+  {
     "id": "onedrive_disable",
     "category": "privacy",
     "group": "Nube y sincronización",

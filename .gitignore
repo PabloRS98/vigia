@@ -1,4 +1,5 @@
 /target/
+*.sync-conflict-*
 *.pdb
 *.log
 .DS_Store
